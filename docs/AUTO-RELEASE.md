@@ -30,3 +30,11 @@ check-upstream.sh
 - 上游 tag/main 变化也会触发检查；
 - Release 发布的是官方 DMG，不做 Electron 降级；
 - DSH 自带 Python 运行时（minOS 14.2/26.5），无法安全宣称 macOS12 兼容，详见 README 限制。
+
+## 已发布验证
+
+- Release：https://github.com/macos12-alive/dsh-desktop-macos12/releases/tag/dsh-v0.2.1-rc.1-x64
+- 资产：`DSH-0.2.1-rc.1-mac-x64.dmg`（289,480,824 bytes）
+- SHA256：`932c56d1c8e99f6f9b03c5c0ba71fade20c018a34029668c37522ebcf1c2a122`
+- 来源：官方 `download.deepseek.com` desktop x64 DMG（当前 x64 为 0.2.1-rc.1，上游 tag 为 dsh-v0.2.3-alpha.4，官方 x64 desktop 暂时落后）
+- 该官方 desktop 的 `LSMinimumSystemVersion` 为 13.0；其内置 Python runtime 的若干 dylib minOS 更高，不能安全宣称 macOS12 兼容
