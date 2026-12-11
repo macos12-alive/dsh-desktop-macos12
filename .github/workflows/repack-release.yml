@@ -1,0 +1,46 @@
+name: Repack DeepSeek Harness Desktop for macOS 12
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify toolchain
+        run: |
+          python3 --version
+          xcode-select -p
+          sw_vers
+      - name: Repack and verify
+        run: ./scripts/repack-release.sh
+      - name: Read release metadata
+        id: release
+        run: |
+          source dist/release.env
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSH-macos12-x64
+          path: dist/DSH-*-macos12-x64.zip
+          if-no-files-found: error
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: DeepSeek Harness ${{ steps.release.outputs.version }} for macOS 12 (x64)
+          body: |
+            DeepSeek Harness ${{ steps.release.outputs.version }} repacked for macOS 12 (Monterey), x86_64.
+
+            Source desktop: https://download.deepseek.com/desktop/dsh-latest-macos-x64.dmg
+            Output: ad-hoc signed; `LSMinimumSystemVersion=12.0`.
+          files: dist/DSH-*-macos12-x64.zip
+          overwrite_files: true
+          generate_release_notes: true

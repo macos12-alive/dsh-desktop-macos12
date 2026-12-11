@@ -1,0 +1,13 @@
+{
+  "repository": "deepseek-ai/deepseek-harness",
+  "default_branch": "master",
+  "latest_tag": "dsh-v0.2.3-alpha.4",
+  "tag_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
+  "desktop_url": "https://download.deepseek.com/desktop/dsh-latest-macos-x64.dmg",
+  "desktop_etag": "89064caec2a59789871b08ea2d47aebb",
+  "desktop_last_modified": "Sat, 17 Oct 2026 06:46:23 GMT",
+  "desktop_content_length": 289480824,
+  "desktop_version": "0.2.1-rc.1",
+  "checked_at": "2026-12-11T00:00:00Z",
+  "note": "Desktop x64 binary is published on download.deepseek.com (GitHub releases currently have no desktop assets)."
+}
