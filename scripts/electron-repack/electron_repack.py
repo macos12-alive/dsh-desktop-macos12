@@ -6827,9 +6827,12 @@ def build_result(args: argparse.Namespace) -> dict:
     fuse_blockers = fuse_analysis["diff"]["blockers"] + fuse_analysis["updater"]["blockers"]
     target_blockers: list[str] = []
     target_value = getattr(args, "target_macos", None)
-    target_blockers.extend(
-        updater_target_blockers(fuse_analysis.get("updater"), target_value)
-    )
+    # x64 downgrade removes the source updater config in build_updater_config;
+    # a remote feed must not block preflight because it never reaches the output.
+    if not source_app_is_x64(source_app):
+        target_blockers.extend(
+            updater_target_blockers(fuse_analysis.get("updater"), target_value)
+        )
     if target_value:
         target_parsed = parse_version_tuple(target_value)
         runtime_min_value = None
