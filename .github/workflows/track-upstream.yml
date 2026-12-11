@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   check:
@@ -25,50 +26,23 @@ jobs:
         run: |
           chmod +x scripts/check-upstream.sh
           ./scripts/check-upstream.sh
-  build:
+  dispatch:
     needs: check
     if: needs.check.outputs.changed == 'true'
-    runs-on: macos-15-intel
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Package official desktop release
-        run: |
-          chmod +x scripts/*.sh scripts/repack/*.sh
-          ./scripts/package-release.sh
-      - name: Read release metadata
-        id: release
-        run: |
-          source dist/release.env
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: DSH-desktop-x64-${{ needs.check.outputs.tag }}
-          path: dist/DSH-*-mac-x64.dmg
-          if-no-files-found: error
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          name: DeepSeek Harness ${{ steps.release.outputs.version }} (x64)
-          body: |
-            Automatically published from upstream deepseek-ai/deepseek-harness.
-
-            Source: https://download.deepseek.com/desktop/dsh-latest-macos-x64.dmg
-            This is the upstream desktop package.
-          files: dist/DSH-*-mac-x64.dmg
-          overwrite_files: true
-          generate_release_notes: true
+      - name: Dispatch source tag build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: gh workflow run build-source-tag.yml --repo "${{ github.repository }}" -f tag="$TAG"
       - name: Update upstream lock
         env:
           TAG: ${{ needs.check.outputs.tag }}
           COMMIT: ${{ needs.check.outputs.commit }}
           ETAG: ${{ needs.check.outputs.desktop_etag }}
         run: |
-          source dist/release.env
-          DESKTOP_VERSION="$VERSION"
           python3 - <<'PY'
           import json, os
           p='upstream.lock.json'
@@ -76,12 +50,11 @@ jobs:
           d['latest_tag']=os.environ['TAG']
           d['tag_commit']=os.environ['COMMIT']
           d['desktop_etag']=os.environ['ETAG']
-          d['desktop_version']=os.environ['DESKTOP_VERSION']
           d['checked_at']=__import__('datetime').datetime.utcnow().replace(microsecond=0).isoformat()+'Z'
           json.dump(d,open(p,'w'),indent=2,ensure_ascii=False); open(p,'a').write('\n')
           PY
           git config user.name 'macos12-alive bot'
           git config user.email 'bot@macos12-alive.invalid'
           git add upstream.lock.json
-          git diff --cached --quiet || git commit -m "chore: track DSH desktop $TAG"
+          git diff --cached --quiet || git commit -m "chore: track DSH tag $TAG"
           git push

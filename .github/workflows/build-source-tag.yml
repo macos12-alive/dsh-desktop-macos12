@@ -45,13 +45,13 @@ jobs:
         run: |
           set -e
           dmg=$(find source -type f -name '*.dmg' | head -1)
-          zip=$(find source -type f -name '*.zip' | head -1)
+          zip=$(find source -type f -name '*.zip' -size +100M | head -1)
           echo "dmg=$dmg"
           echo "zip=$zip"
           if [ -z "$dmg" ]; then echo 'no dmg produced' >&2; exit 2; fi
           mkdir -p dist
-          cp "$dmg" "dist/DSH-${GITHUB_REF_NAME}-mac-x64.dmg"
-          [ -z "$zip" ] || cp "$zip" "dist/DSH-${GITHUB_REF_NAME}-mac-x64.zip"
+          cp "$dmg" "dist/DSH-${{ inputs.tag }}-mac-x64.dmg"
+          [ -z "$zip" ] || cp "$zip" "dist/DSH-${{ inputs.tag }}-mac-x64.zip"
           echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
           echo "asset=dist/DSH-${{ inputs.tag }}-mac-x64.dmg" >> "$GITHUB_OUTPUT"
       - name: Upload artifact

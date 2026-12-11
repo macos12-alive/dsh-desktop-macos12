@@ -7,7 +7,8 @@
 - 上游 GitHub Releases 当前没有 desktop assets；
 - 官方 desktop x64 下载：`https://download.deepseek.com/desktop/dsh-latest-macos-x64.dmg`；
 - 本仓库跟踪该 DMG 的 ETag / Last-Modified，发生变化时下载、读取版本、校验并发布 GitHub Release；
-- 当前发布的是**上游官方 desktop 包**，不是伪装成 macOS12 的 repack 产物。
+- 当前发布策略：官方 desktop 包保持可用；同时 `build-source-tag.yml` 可从上游最新 tag（当前 `dsh-v0.2.3-alpha.4`）构建 unsigned x64 DMG，并发布 exact-tag Release。
+- `track-upstream.yml` 检测到最新 tag 变化时，会 dispatch `build-source-tag.yml`，由源码构建产出 Release。
 
 > 重要限制：DSH desktop 包含 `Contents/Resources/runtime/primary-runtime/dependencies/python` 等 Python 3.12 运行时，若干 dylib 的 minOS 为 14.2/26.5，`verify.sh --target 12` 会识别出 131 个 required 二进制高于 12，因此**不能安全降级为 macOS12**。本仓库保留 Electron repack 引擎作为后续研究工具，但 release workflow 只发布官方 desktop 包。
 
@@ -39,9 +40,9 @@ dist/release.env
 
 ## Release
 
-- tag：`dsh-v<version>-x64`
-- 标题：`DeepSeek Harness <version> (x64)`
-- 资产：`DSH-<version>-mac-x64.dmg`
+- 官方 desktop 包：`dsh-v<version>-x64`（如 `dsh-v0.2.1-rc.1-x64`）
+- 上游源码 tag 构建：exact tag（如 `dsh-v0.2.3-alpha.4`），资产名 `DSH-<tag>-mac-x64.dmg`，unsigned
+- 标题：`DeepSeek Harness <tag> (macOS x64, unsigned build)`
 - Release 页面：https://github.com/macos12-alive/dsh-desktop-macos12/releases
 
 ## 说明
