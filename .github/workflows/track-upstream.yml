@@ -31,12 +31,10 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - name: Repack desktop
-        env:
-          SKIP_PROBE: "1"
+      - name: Package official desktop release
         run: |
           chmod +x scripts/*.sh scripts/repack/*.sh
-          ./scripts/repack-release.sh
+          ./scripts/package-release.sh
       - name: Read release metadata
         id: release
         run: |
@@ -47,20 +45,20 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DSH-macos12-x64-${{ needs.check.outputs.tag }}
-          path: dist/DSH-*-macos12-x64.zip
+          name: DSH-desktop-x64-${{ needs.check.outputs.tag }}
+          path: dist/DSH-*-mac-x64.dmg
           if-no-files-found: error
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release.outputs.tag }}
-          name: DeepSeek Harness ${{ steps.release.outputs.version }} for macOS 12 (x64)
+          name: DeepSeek Harness ${{ steps.release.outputs.version }} (x64)
           body: |
-            Automatically repacked from upstream deepseek-ai/deepseek-harness.
+            Automatically published from upstream deepseek-ai/deepseek-harness.
 
-            Source desktop: https://download.deepseek.com/desktop/dsh-latest-macos-x64.dmg
-            Output: ad-hoc signed; `LSMinimumSystemVersion=12.0`.
-          files: dist/DSH-*-macos12-x64.zip
+            Source: https://download.deepseek.com/desktop/dsh-latest-macos-x64.dmg
+            This is the upstream desktop package.
+          files: dist/DSH-*-mac-x64.dmg
           overwrite_files: true
           generate_release_notes: true
       - name: Update upstream lock
