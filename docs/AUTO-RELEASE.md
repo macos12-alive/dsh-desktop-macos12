@@ -38,3 +38,12 @@ check-upstream.sh
 - SHA256：`932c56d1c8e99f6f9b03c5c0ba71fade20c018a34029668c37522ebcf1c2a122`
 - 来源：官方 `download.deepseek.com` desktop x64 DMG（当前 x64 为 0.2.1-rc.1，上游 tag 为 dsh-v0.2.3-alpha.4，官方 x64 desktop 暂时落后）
 - 该官方 desktop 的 `LSMinimumSystemVersion` 为 13.0；其内置 Python runtime 的若干 dylib minOS 更高，不能安全宣称 macOS12 兼容
+
+## 已发布的 latest tag 源码构建
+
+- 上游 tag：`dsh-v0.2.3-alpha.4`
+- Release：https://github.com/macos12-alive/dsh-desktop-macos12/releases/tag/dsh-v0.2.3-alpha.4
+- Asset：`DSH-dsh-v0.2.3-alpha.4-mac-x64.dmg`
+- 大小：305,739,937 bytes
+- 构建 run：https://github.com/macos12-alive/dsh-desktop-macos12/actions/runs/48737338488
+- 说明：该版本由 upstream source tag + `package:desktop:mac:x64:unsigned` 构建；runner 上 LibreOffice smoke 超时，但 DMG 已产出并以 unsigned 形式发布，属于实验性构建，正式分发需 Developer ID 签名和 notarization。
