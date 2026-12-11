@@ -1,0 +1,71 @@
+name: Build DSH desktop from upstream tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream tag (e.g. dsh-v0.2.3-alpha.4)'
+        required: true
+        default: 'dsh-v0.2.3-alpha.4'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: deepseek-ai/deepseek-harness
+          ref: ${{ inputs.tag }}
+          path: source
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.23.0'
+      - name: Install dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+      - name: Build unsigned x64 desktop
+        working-directory: source
+        env:
+          DSH_DESKTOP_TARGET_PLATFORM: darwin
+          DSH_DESKTOP_TARGET_ARCH: x64
+          DSH_TELEMETRY_DISABLED: '1'
+        run: pnpm run package:desktop:mac:x64:unsigned
+      - name: Collect artifact
+        id: artifact
+        run: |
+          set -e
+          dmg=$(find source -type f -name '*.dmg' | head -1)
+          zip=$(find source -type f -name '*.zip' | head -1)
+          echo "dmg=$dmg"
+          echo "zip=$zip"
+          if [ -z "$dmg" ]; then echo 'no dmg produced' >&2; exit 2; fi
+          mkdir -p dist
+          cp "$dmg" "dist/DSH-${GITHUB_REF_NAME}-mac-x64.dmg"
+          [ -z "$zip" ] || cp "$zip" "dist/DSH-${GITHUB_REF_NAME}-mac-x64.zip"
+          echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          echo "asset=dist/DSH-${{ inputs.tag }}-mac-x64.dmg" >> "$GITHUB_OUTPUT"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSH-${{ inputs.tag }}-mac-x64
+          path: dist/*
+          if-no-files-found: error
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: DeepSeek Harness ${{ inputs.tag }} (macOS x64, unsigned build)
+          body: |
+            Built from upstream tag `${{ inputs.tag }}` on macOS Intel.
+
+            This is an unsigned local build; formal distribution requires Developer ID signing and notarization.
+          files: dist/*
+          overwrite_files: true
+          generate_release_notes: true
