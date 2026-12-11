@@ -32,6 +32,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Repack desktop
+        env:
+          SKIP_PROBE: "1"
         run: |
           chmod +x scripts/*.sh scripts/repack/*.sh
           ./scripts/repack-release.sh

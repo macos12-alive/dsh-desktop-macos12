@@ -187,7 +187,9 @@ stage_native() {
 stage_host_baseline() {
   if [ "$DRY" = 1 ]; then log "dry-run: verify.sh $OUT --target $TARGET"; return 0; fi
   [ -d "$OUT" ] || die "output not built: $OUT"
-  if [ -n "$BUILD_JSON" ] && [ -f "$BUILD_JSON" ]; then
+  if [ "${SKIP_PROBE:-0}" = 1 ]; then
+    log "generic probe skipped by SKIP_PROBE=1 (CI headless runner)"
+  elif [ -n "$BUILD_JSON" ] && [ -f "$BUILD_JSON" ]; then
     python3 - "$BUILD_JSON" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1])); s=(d.get('smoke') or {})

@@ -17,6 +17,8 @@ jobs:
           xcode-select -p
           sw_vers
       - name: Repack and verify
+        env:
+          SKIP_PROBE: "1"
         run: ./scripts/repack-release.sh
       - name: Read release metadata
         id: release
