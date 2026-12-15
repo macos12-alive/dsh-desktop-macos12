@@ -31,6 +31,35 @@ check-upstream.sh
 - Release 发布的是官方 DMG，不做 Electron 降级；
 - DSH 自带 Python 运行时（minOS 14.2/26.5），无法安全宣称 macOS12 兼容，详见 README 限制。
 
+## macOS 13.5 兼容发布链
+
+`track-upstream.yml` 检测到上游变化后，除了更新 `upstream.lock.json` 和 dispatch `build-source-tag.yml`，还会 dispatch `macos13-release.yml`：
+
+```text
+track-upstream.yml (cron / workflow_dispatch)
+  check-upstream.sh -> changed=true
+        |
+        +-> build-source-tag.yml (exact upstream tag, unsigned)
+        +-> macos13-release.yml -f tag=<tag>
+              |
+              v
+        macos-15-intel:
+          checkout upstream tag
+          git apply patches/macos13/*.patch
+          pnpm install
+          build_pillow_deps.sh (macOS 13.0 deps)
+          build_python_wheels.py (numpy/pandas/Pillow/lxml, macosx_13_0_x86_64)
+          build_cua_helper.py (dsh-cua-native + app-cast, minOS 13.0)
+          pnpm run package:desktop:mac:x64:unsigned
+          patch_app.py (wheels, helper, animator, pnpm reflink, LSMinimum=13.5, ad-hoc sign)
+          verify.sh --target 13.5
+          DMG + SHA256SUMS -> Release dsh-v<version>-macos13
+```
+
+- 已有同名 release 且 `force!=true` 时直接跳过；
+- 补丁应用或验证失败时 workflow 失败，不发布；
+- 详细设计与本地验证记录见 [MACOS13.md](MACOS13.md)。
+
 ## 已发布验证
 
 - Release：https://github.com/macos12-alive/dsh-desktop-macos12/releases/tag/dsh-v0.2.1-rc.1-x64

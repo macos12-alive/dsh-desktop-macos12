@@ -1,0 +1,101 @@
+diff --git a/packages/computer-use/cua-animations/native/Package.swift b/packages/computer-use/cua-animations/native/Package.swift
+index 1e75e2f..a93f98c 100644
+--- a/packages/computer-use/cua-animations/native/Package.swift
++++ b/packages/computer-use/cua-animations/native/Package.swift
+@@ -3,11 +3,11 @@ import PackageDescription
+ 
+ let package = Package(
+     name: "DSHCUAAnimator",
+-    platforms: [.macOS(.v14)],
++    platforms: [.macOS(.v13)],
+     products: [.executable(name: "dsh-cua-animator", targets: ["CuaAnimator"])],
+     targets: [
+         .executableTarget(name: "CuaAnimator", path: "macos"),
+         .testTarget(name: "CuaAnimatorTests", dependencies: ["CuaAnimator"], path: "tests/swift"),
+     ],
+-    swiftLanguageModes: [.v6]
++    swiftLanguageModes: [.v5]
+ )
+diff --git a/packages/computer-use/cua-animations/native/build.mjs b/packages/computer-use/cua-animations/native/build.mjs
+index fe6b6c8..2ca2393 100644
+--- a/packages/computer-use/cua-animations/native/build.mjs
++++ b/packages/computer-use/cua-animations/native/build.mjs
+@@ -52,7 +52,8 @@ mkdirSync(bin, { recursive: true })
+ /** Build the Swift package and copy its Metal source, and return the executable's path. */
+ function buildMacOS(scratch) {
+   run('/usr/bin/xcrun', ['swift', 'build', '--package-path', root, '--scratch-path', scratch, '--configuration', 'release',
+-    '--product', 'dsh-cua-animator', '--arch', arch === 'x64' ? 'x86_64' : 'arm64'])
++    '--product', 'dsh-cua-animator', '--arch', arch === 'x64' ? 'x86_64' : 'arm64',
++    '-Xswiftc', '-Xfrontend', '-Xswiftc', '-disable-round-trip-debug-types'])
+   const output = resolve(bin, 'dsh-cua-animator')
+   copyFileSync(resolve(scratch, 'release/dsh-cua-animator'), output)
+   const shader = resolve(root, 'window-border')
+diff --git a/packages/computer-use/cua-animations/native/macos/WindowFeedback.swift b/packages/computer-use/cua-animations/native/macos/WindowFeedback.swift
+index a6699eb..3f79ea0 100644
+--- a/packages/computer-use/cua-animations/native/macos/WindowFeedback.swift
++++ b/packages/computer-use/cua-animations/native/macos/WindowFeedback.swift
+@@ -57,7 +57,8 @@ import QuartzCore
+     private var entries: [UInt32: Entry] = [:]
+     private var expiry: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
+     private var dragMonitor: Any?
+-    private var followLink: CADisplayLink?
++    private var followLink: AnyObject?
++    private var followTimer: Timer?
+     private var followUntil = ContinuousClock.now
+     private var pending = false
+     private var reducedMotion = false
+@@ -123,20 +124,37 @@ import QuartzCore
+     // Interactive resize can deliver move notifications in batches. Sample only during a geometry burst.
+     private func follow(_ view: NSView) {
+         followUntil = .now.advanced(by: .milliseconds(100))
+-        guard followLink == nil else { return }
+-        let link = view.displayLink(target: self, selector: #selector(followFrame))
+-        link.add(to: .main, forMode: .common)
+-        followLink = link
++        guard followLink == nil && followTimer == nil else { return }
++        if #available(macOS 14.0, *) {
++            let link = view.displayLink(target: self, selector: #selector(followFrame))
++            link.add(to: .main, forMode: .common)
++            followLink = link
++        } else {
++            // macOS 13 fallback: a 60 Hz timer replaces NSView.displayLink.
++            let timer = Timer(timeInterval: 1.0 / 60.0, target: self, selector: #selector(followTimerFrame), userInfo: nil, repeats: true)
++            timer.tolerance = 0.005
++            RunLoop.main.add(timer, forMode: .common)
++            followTimer = timer
++        }
+     }
+ 
+     @objc private func followFrame() {
+         if ContinuousClock.now >= followUntil {
+-            followLink?.invalidate()
++            if #available(macOS 14.0, *) { (followLink as? CADisplayLink)?.invalidate() }
+             followLink = nil
+         } else {
+             invalidate()
+         }
+     }
++
++    @objc private func followTimerFrame() {
++        if ContinuousClock.now >= followUntil {
++            followTimer?.invalidate()
++            followTimer = nil
++        } else {
++            invalidate()
++        }
++    }
+     private func invalidate() {
+         guard !pending else { return }
+         pending = true
+@@ -275,8 +293,10 @@ import QuartzCore
+         server.observe([])
+         expiry?.task.cancel()
+         expiry = nil
+-        followLink?.invalidate()
++        if #available(macOS 14.0, *) { (followLink as? CADisplayLink)?.invalidate() }
+         followLink = nil
++        followTimer?.invalidate()
++        followTimer = nil
+         if let dragMonitor {
+             NSEvent.removeMonitor(dragMonitor)
+             self.dragMonitor = nil

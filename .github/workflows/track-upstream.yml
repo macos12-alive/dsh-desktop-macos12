@@ -37,6 +37,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.check.outputs.tag }}
         run: gh workflow run build-source-tag.yml --repo "${{ github.repository }}" -f tag="$TAG"
+      - name: Dispatch macOS 13 release build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: gh workflow run macos13-release.yml --repo "${{ github.repository }}" -f tag="$TAG"
       - name: Update upstream lock
         env:
           TAG: ${{ needs.check.outputs.tag }}

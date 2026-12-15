@@ -1,0 +1,46 @@
+diff --git a/packages/computer-use/app-cast/native/build.mjs b/packages/computer-use/app-cast/native/build.mjs
+index ab798e1..5d6dab9 100644
+--- a/packages/computer-use/app-cast/native/build.mjs
++++ b/packages/computer-use/app-cast/native/build.mjs
+@@ -62,7 +62,7 @@ function buildMacOS() {
+   const sources = readdirSync(resolve(root, 'macos')).filter(name => name.endsWith('.swift')).sort()
+   const frameworks = ['ScreenCaptureKit', 'Metal', 'IOSurface', 'CoreFoundation', 'CoreMedia', 'CoreVideo', 'AppKit', 'CoreGraphics', 'ApplicationServices']
+   run('xcrun', [
+-    'swiftc', '-swift-version', '5', '-O', '-target', (arch === 'x64' ? 'x86_64' : 'arm64') + '-apple-macosx14.0',
++    'swiftc', '-swift-version', '5', '-O', '-target', (arch === 'x64' ? 'x86_64' : 'arm64') + '-apple-macosx13.0',
+     '-I', dirname(resolve(sdkRoot, sdk.header)), '-import-objc-header', resolve(root, 'macos/Bridge.h'),
+     ...sources.map(name => resolve(root, 'macos', name)), library, '-lc++', '-lbsm',
+     ...frameworks.flatMap(name => ['-framework', name]), '-o', output,
+diff --git a/packages/computer-use/app-cast/native/macos/CaptureSession.swift b/packages/computer-use/app-cast/native/macos/CaptureSession.swift
+index 5ac8c81..977f7fe 100644
+--- a/packages/computer-use/app-cast/native/macos/CaptureSession.swift
++++ b/packages/computer-use/app-cast/native/macos/CaptureSession.swift
+@@ -133,8 +133,10 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
+         configuration.width = width
+         configuration.height = height
+         configuration.scalesToFit = true
+-        configuration.preservesAspectRatio = false
+-        configuration.ignoreShadowsSingleWindow = true
++        if #available(macOS 14.0, *) {
++            configuration.preservesAspectRatio = false
++            configuration.ignoreShadowsSingleWindow = true
++        }
+         if #available(macOS 14.2, *) { configuration.includeChildWindows = true }
+         configuration.pixelFormat = kCVPixelFormatType_32BGRA
+         configuration.minimumFrameInterval = CMTime(seconds: 1 / frameRate, preferredTimescale: 1_000_000_000)
+@@ -396,8 +398,13 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
+     }
+ 
+     private func updateWindowSize(_ info: [SCStreamFrameInfo: Any]) {
+-        guard let rectValue = info[.screenRect] as? [String: Any],
+-              let rect = CGRect(dictionaryRepresentation: rectValue as CFDictionary), rect.width.isFinite, rect.height.isFinite,
++        var candidate: CGRect?
++        if #available(macOS 13.1, *) {
++            if let rectValue = info[.screenRect] as? [String: Any] {
++                candidate = CGRect(dictionaryRepresentation: rectValue as CFDictionary)
++            }
++        }
++        guard let rect = candidate, rect.width.isFinite, rect.height.isFinite,
+               rect.width > 0, rect.height > 0 else { return }
+         let scale = (info[.scaleFactor] as? NSNumber)?.doubleValue ?? pixelScale
+         guard rect.size != windowSize || scale != pixelScale else { return }
