@@ -75,7 +75,7 @@ fetch_extract https://github.com/mm2/Little-CMS/releases/download/lcms2.17/lcms2
 # FreeType (uses our zlib and libpng)
 fetch_extract https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-3.tar.gz freetype-VER-2-13-3
 cmake_install freetype-VER-2-13-3 build-freetype \
-  -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BZIP2=ON \
+  -DBUILD_SHARED_LIBS=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BZIP2=ON \
   -DFT_REQUIRE_ZLIB=TRUE -DFT_REQUIRE_PNG=TRUE -DZLIB_ROOT="$PREFIX"
 
 # libtiff (JPEG + zlib only; skip extra codecs so no foreign dylibs are pulled in)
