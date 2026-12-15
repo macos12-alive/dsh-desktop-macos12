@@ -86,6 +86,8 @@ def main() -> int:
 
     base_env = os.environ.copy()
     base_env["MACOSX_DEPLOYMENT_TARGET"] = "13.0"
+    base_env["ARCHFLAGS"] = "-arch x86_64"
+    base_env["_PYTHON_HOST_PLATFORM"] = "macosx-13.0-x86_64"
     base_env.pop("PIP_NO_BINARY", None)
 
     for display, pypi_name in PACKAGES:
@@ -125,7 +127,14 @@ def main() -> int:
         raw_dir = work / "raw" / pypi_name
         shutil.rmtree(raw_dir, ignore_errors=True)
         raw_dir.mkdir(parents=True)
-        run([args.python, "-m", "pip", "wheel", "--no-deps", "--wheel-dir", raw_dir, sdist_path], env=env, cwd=work)
+        config_settings: list[str] = []
+        if pypi_name == "pillow":
+            # Only the feature set we build under --pillow-deps is allowed; otherwise
+            # Pillow auto-detects unrelated Homebrew libraries on the runner.
+            for feature in ("avif", "xcb", "raqm", "jpeg2000", "imagequant"):
+                config_settings.extend(["-C", f"{feature}=disable"])
+        run([args.python, "-m", "pip", "wheel", "--no-deps", *config_settings,
+             "--wheel-dir", raw_dir, sdist_path], env=env, cwd=work)
         built = sorted(raw_dir.glob(f"{pypi_name}-{version}-*.whl"))
         if len(built) != 1:
             raise SystemExit(f"{pypi_name} {version}: expected one built wheel, found {[p.name for p in built]}")
