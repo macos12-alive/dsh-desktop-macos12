@@ -64,7 +64,7 @@ fetch_extract https://storage.googleapis.com/downloads.webmproject.org/releases/
 cmake_install libwebp-1.6.0 build-webp \
   -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF \
   -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF \
-  -DWEBP_BUILD_EXTRAS=OFF
+  -DWEBP_BUILD_EXTRAS=OFF -DBUILD_SHARED_LIBS=ON
 
 # Little CMS 2
 fetch_extract https://github.com/mm2/Little-CMS/releases/download/lcms2.17/lcms2-2.17.tar.gz lcms2-2.17
@@ -72,8 +72,8 @@ fetch_extract https://github.com/mm2/Little-CMS/releases/download/lcms2.17/lcms2
   && make -j"$JOBS" && make install )
 
 # FreeType (uses our zlib and libpng)
-fetch_extract https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-3.tar.gz freetype-2.13.3
-cmake_install freetype-2.13.3 build-freetype \
+fetch_extract https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-3.tar.gz freetype-VER-2-13-3
+cmake_install freetype-VER-2-13-3 build-freetype \
   -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BZIP2=ON \
   -DFT_REQUIRE_ZLIB=TRUE -DFT_REQUIRE_PNG=TRUE -DZLIB_ROOT="$PREFIX"
 
