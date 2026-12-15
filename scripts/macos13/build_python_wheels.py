@@ -94,6 +94,10 @@ def main() -> int:
         if args.only and pypi_name not in {name.lower() for name in args.only}:
             continue
         version = str(versions[display])
+        existing = sorted(args.out.glob(f"{pypi_name}-{version}-*.whl"))
+        if len(existing) == 1:
+            print(f"cached: {existing[0]}", flush=True)
+            continue
         meta = fetch_json(f"https://pypi.org/pypi/{pypi_name}/{version}/json")
         candidates = [entry for entry in meta["urls"] if entry["packagetype"] == "sdist"]
         if not candidates:
@@ -107,7 +111,11 @@ def main() -> int:
 
         env = base_env.copy()
         if pypi_name == "lxml":
-            env["STATIC_DEPS"] = "true"
+            # lxml's STATIC_DEPS downloads prebuilt libxml2/libxslt from a host that is
+            # unreliable on GitHub runners; the macOS SDK ships both libraries and headers,
+            # so link lxml against the system copies (present on every macOS 13 system).
+            env["XML2_CONFIG"] = "/usr/bin/xml2-config"
+            env["XSLT_CONFIG"] = "/usr/bin/xslt-config"
         if pypi_name == "pillow" and args.pillow_deps:
             prefix = str(args.pillow_deps.resolve())
             for variable in ("JPEG_ROOT", "TIFF_ROOT", "WEBP_ROOT", "LCMS_ROOT", "FREETYPE_ROOT", "ZLIB_ROOT"):

@@ -53,7 +53,7 @@
 ## 构建脚本（scripts/macos13）
 
 - `build_pillow_deps.sh`：从源码以 macOS 13.0 编译 zlib、libjpeg-turbo、libpng、libwebp、lcms2、freetype、libtiff（避免 macOS 15 runner 的 Homebrew bottle 带来新的 minOS）；
-- `build_python_wheels.py`：读取上游 `scripts/primary-runtime/lock.json` 的 `pythonPackages` 版本，从 PyPI sdist 以 `MACOSX_DEPLOYMENT_TARGET=13.0` 重建 numpy/pandas/Pillow/lxml，强制 `ARCHFLAGS=-arch x86_64` / `_PYTHON_HOST_PLATFORM=macosx-13.0-x86_64`（避免 universal2 runner 把 Pillow 编成 universal2），使用 delocate 打包依赖，并逐个检查 Mach-O minOS <= 13.0；Pillow 构建时用 brew shim + `PKG_CONFIG=/usr/bin/false`，并通过 `-C <feature>=disable` 关闭未随包构建的特性（AVIF、XCB、Raqm、JPEG2000、ImageQuant），避免链接 runner 上的 Homebrew 库。Pillow 保留 JPEG/PNG/TIFF/WebP/FreeType/LCMS/Zlib 支持；
+- `build_python_wheels.py`：读取上游 `scripts/primary-runtime/lock.json` 的 `pythonPackages` 版本，从 PyPI sdist 以 `MACOSX_DEPLOYMENT_TARGET=13.0` 重建 numpy/pandas/Pillow/lxml（lxml 使用 macOS SDK 自带的 libxml2/libxslt，不依赖 GitHub runner 上不稳定的预编译下载），强制 `ARCHFLAGS=-arch x86_64` / `_PYTHON_HOST_PLATFORM=macosx-13.0-x86_64`（避免 universal2 runner 把 Pillow 编成 universal2），使用 delocate 打包依赖，并逐个检查 Mach-O minOS <= 13.0；Pillow 构建时用 brew shim + `PKG_CONFIG=/usr/bin/false`，并通过 `-C <feature>=disable` 关闭未随包构建的特性（AVIF、XCB、Raqm、JPEG2000、ImageQuant），避免链接 runner 上的 Homebrew 库。Pillow 保留 JPEG/PNG/TIFF/WebP/FreeType/LCMS/Zlib 支持；
 - `build_cua_helper.py`：SwiftPM 构建 `dsh-cua-native`、通过上游 `build.mjs` 构建 `app-cast` companion、调用上游 `build_app.publish` 生成带 `current.json` 的 helper 应用目录；
 - `patch_app.py`：替换 site-packages 四个包、安装 helper、替换 animator、pnpm worker 的 reflink 分支改成 Node POSIX clone 并删除 `reflink-darwin-x64.node`、设置 `LSMinimumSystemVersion=13.5`、ad-hoc 深度重签；
 - `check_minos.py`：独立检查任意目录下 Mach-O 的 minOS。

@@ -157,6 +157,8 @@ jobs:
             ${{ runner.temp }}/pillow-deps
             ${{ runner.temp }}/macos13-wheels
           key: ${{ steps.wheel-key.outputs.key }}
+          restore-keys: |
+            macos13-wheels-
 
       - name: Build macOS 13 Pillow dependencies
         if: steps.wheel-cache.outputs.cache-hit != 'true'
