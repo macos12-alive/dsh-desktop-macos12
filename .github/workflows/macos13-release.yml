@@ -143,14 +143,20 @@ jobs:
         working-directory: source
         run: pnpm install --frozen-lockfile
 
-      - name: Cache macOS 13 Python wheels
+      - name: Resolve macOS 13 Python wheel cache key
+        id: wheel-key
+        run: |
+          key=macos13-wheels-$(shasum -a 256 scripts/macos13/build_pillow_deps.sh scripts/macos13/build_python_wheels.py source/scripts/primary-runtime/lock.json | shasum -a 256 | cut -d' ' -f1)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore macOS 13 Python wheels cache
         id: wheel-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ runner.temp }}/pillow-deps
             ${{ runner.temp }}/macos13-wheels
-          key: macos13-wheels-${{ hashFiles('scripts/macos13/build_pillow_deps.sh', 'scripts/macos13/build_python_wheels.py', 'source/scripts/primary-runtime/lock.json') }}
+          key: ${{ steps.wheel-key.outputs.key }}
 
       - name: Build macOS 13 Pillow dependencies
         if: steps.wheel-cache.outputs.cache-hit != 'true'
@@ -165,12 +171,27 @@ jobs:
             --out "$RUNNER_TEMP/macos13-wheels" \
             --pillow-deps "$RUNNER_TEMP/pillow-deps"
 
-      - name: Cache macOS 13 Computer Use helper
+      - name: Save macOS 13 Python wheels cache
+        if: always() && steps.wheel-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/pillow-deps
+            ${{ runner.temp }}/macos13-wheels
+          key: ${{ steps.wheel-key.outputs.key }}
+
+      - name: Resolve macOS 13 Computer Use helper cache key
+        id: helper-key
+        run: |
+          key="macos13-helper-${{ needs.prepare.outputs.tag }}-$(shasum -a 256 patches/macos13/cua-macos-native.patch patches/macos13/app-cast-native.patch scripts/macos13/build_cua_helper.py | shasum -a 256 | cut -d' ' -f1)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore macOS 13 Computer Use helper cache
         id: helper-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/dsh-cua-helper
-          key: macos13-helper-${{ needs.prepare.outputs.tag }}-${{ hashFiles('patches/macos13/cua-macos-native.patch', 'patches/macos13/app-cast-native.patch', 'scripts/macos13/build_cua_helper.py') }}
+          key: ${{ steps.helper-key.outputs.key }}
 
       - name: Build macOS 13 Computer Use helper
         if: steps.helper-cache.outputs.cache-hit != 'true'
@@ -180,6 +201,13 @@ jobs:
             --upstream source \
             --out "$RUNNER_TEMP/dsh-cua-helper/darwin-x64" \
             --scratch "$RUNNER_TEMP/dsh-cua-swift"
+
+      - name: Save macOS 13 Computer Use helper cache
+        if: always() && steps.helper-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/dsh-cua-helper
+          key: ${{ steps.helper-key.outputs.key }}
 
       - name: Build unsigned x64 desktop
         id: desktop
@@ -269,7 +297,7 @@ jobs:
             Built from upstream tag `${{ needs.prepare.outputs.tag }}` (unsigned/ad-hoc signed).
 
             macOS 13 compatibility patches applied:
-            - Computer Use helper (`dsh-cua-native`) rebuilt with a macOS 13.0 deployment target and fallbacks for macOS 14-only APIs (SCScreenshotManager, SCStreamConfiguration options, CADisplayLink, custom SerialExecutor removed).
+            - Computer Use helper (`dsh-cua-native`) rebuilt with a macOS 13.0 deployment target and fallbacks for macOS 14-only APIs (SCScreenshotManager, SCStreamConfiguration options, SCContentFilter contentRect/pointPixelScale, CADisplayLink, custom SerialExecutor removed).
             - Computer Use animator rebuilt with a macOS 13.0 deployment target (NSView.displayLink replaced by a Timer on macOS 13).
             - Python packages numpy/pandas/Pillow/lxml rebuilt from source for macOS 13.0 and bundled.
             - pnpm reflink native addon (minOS 14.2) replaced by Node's built-in POSIX clone path on macOS.
