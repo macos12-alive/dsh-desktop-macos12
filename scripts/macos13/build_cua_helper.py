@@ -26,7 +26,8 @@ TARGET = (13, 0, 0)
 
 
 def swift_command() -> list[str]:
-    if pathlib.Path("/usr/bin/xcrun").exists():
+    # CI installs a selected toolchain through TOOLCHAINS; local runs can put swift 6.2 first on PATH.
+    if os.environ.get("TOOLCHAINS") or shutil.which("swift") is None:
         return ["/usr/bin/xcrun", "swift"]
     return ["swift"]
 
