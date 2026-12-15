@@ -89,7 +89,7 @@ def main() -> int:
     base_env.pop("PIP_NO_BINARY", None)
 
     for display, pypi_name in PACKAGES:
-        if args.only and pypi_name not in args.only:
+        if args.only and pypi_name not in {name.lower() for name in args.only}:
             continue
         version = str(versions[display])
         meta = fetch_json(f"https://pypi.org/pypi/{pypi_name}/{version}/json")
