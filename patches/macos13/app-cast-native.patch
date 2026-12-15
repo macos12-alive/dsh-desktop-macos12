@@ -12,10 +12,37 @@ index ab798e1..5d6dab9 100644
      ...sources.map(name => resolve(root, 'macos', name)), library, '-lc++', '-lbsm',
      ...frameworks.flatMap(name => ['-framework', name]), '-o', output,
 diff --git a/packages/computer-use/app-cast/native/macos/CaptureSession.swift b/packages/computer-use/app-cast/native/macos/CaptureSession.swift
-index 5ac8c81..977f7fe 100644
+index 5ac8c81..1b3c993 100644
 --- a/packages/computer-use/app-cast/native/macos/CaptureSession.swift
 +++ b/packages/computer-use/app-cast/native/macos/CaptureSession.swift
-@@ -133,8 +133,10 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
+@@ -1,3 +1,4 @@
++import AppKit
+ import Foundation
+ import ScreenCaptureKit
+ import CoreMedia
+@@ -77,7 +78,20 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
+         self.metalQueue = queue
+         self.reportedSize = selected.window.frame.size
+         self.windowSize = selected.window.frame.size
+-        self.pixelScale = max(1, Double(selected.filter.pointPixelScale))
++        var scale: Double
++        if #available(macOS 14.0, *) {
++            scale = Double(selected.filter.pointPixelScale)
++        } else {
++            // macOS 13 fallback: SCContentFilter.pointPixelScale is macOS 14+;
++            // pick the backing scale of the screen containing the selected window.
++            let windowFrame = selected.window.frame
++            let primaryHeight = NSScreen.screens.first?.frame.height ?? windowFrame.maxY
++            let nsFrame = CGRect(x: windowFrame.minX, y: primaryHeight - windowFrame.maxY,
++                                 width: windowFrame.width, height: windowFrame.height)
++            let screen = NSScreen.screens.first { $0.frame.intersects(nsFrame) } ?? NSScreen.main
++            scale = Double(screen?.backingScaleFactor ?? 1)
++        }
++        self.pixelScale = max(1, scale)
+         super.init()
+     }
+ 
+@@ -133,8 +147,10 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
          configuration.width = width
          configuration.height = height
          configuration.scalesToFit = true
@@ -28,7 +55,7 @@ index 5ac8c81..977f7fe 100644
          if #available(macOS 14.2, *) { configuration.includeChildWindows = true }
          configuration.pixelFormat = kCVPixelFormatType_32BGRA
          configuration.minimumFrameInterval = CMTime(seconds: 1 / frameRate, preferredTimescale: 1_000_000_000)
-@@ -396,8 +398,13 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
+@@ -396,8 +412,13 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
      }
  
      private func updateWindowSize(_ info: [SCStreamFrameInfo: Any]) {

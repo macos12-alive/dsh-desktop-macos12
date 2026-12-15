@@ -48,7 +48,7 @@
 ### app-cast-native.patch
 
 - `build.mjs`：`-target x86_64-apple-macosx13.0`；
-- `CaptureSession.swift`：`preservesAspectRatio` / `ignoreShadowsSingleWindow` 加 `#available(macOS 14.0, *)`，`SCStreamFrameInfo.screenRect` 加 `#available(macOS 13.1, *)`。
+- `CaptureSession.swift`：`preservesAspectRatio` / `ignoreShadowsSingleWindow` 加 `#available(macOS 14.0, *)`，`SCStreamFrameInfo.screenRect` 加 `#available(macOS 13.1, *)`，`SCContentFilter.pointPixelScale`（macOS 14+）加 `#available` 并用 `NSScreen.backingScaleFactor` 回退。
 
 ## 构建脚本（scripts/macos13）
 
