@@ -143,10 +143,21 @@ jobs:
         working-directory: source
         run: pnpm install --frozen-lockfile
 
+      - name: Cache macOS 13 Python wheels
+        id: wheel-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/pillow-deps
+            ${{ runner.temp }}/macos13-wheels
+          key: macos13-wheels-${{ hashFiles('scripts/macos13/build_pillow_deps.sh', 'scripts/macos13/build_python_wheels.py', 'source/scripts/primary-runtime/lock.json') }}
+
       - name: Build macOS 13 Pillow dependencies
+        if: steps.wheel-cache.outputs.cache-hit != 'true'
         run: ./scripts/macos13/build_pillow_deps.sh "$RUNNER_TEMP/pillow-deps"
 
       - name: Build macOS 13 Python wheels
+        if: steps.wheel-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           python3 scripts/macos13/build_python_wheels.py \
@@ -154,7 +165,15 @@ jobs:
             --out "$RUNNER_TEMP/macos13-wheels" \
             --pillow-deps "$RUNNER_TEMP/pillow-deps"
 
+      - name: Cache macOS 13 Computer Use helper
+        id: helper-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/dsh-cua-helper
+          key: macos13-helper-${{ needs.prepare.outputs.tag }}-${{ hashFiles('patches/macos13/cua-macos-native.patch', 'patches/macos13/app-cast-native.patch', 'scripts/macos13/build_cua_helper.py') }}
+
       - name: Build macOS 13 Computer Use helper
+        if: steps.helper-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           python3 scripts/macos13/build_cua_helper.py \

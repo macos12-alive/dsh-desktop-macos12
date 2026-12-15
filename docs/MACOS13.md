@@ -32,6 +32,7 @@
 - `Info.plist`：`LSMinimumSystemVersion 13.0`；
 - `WindowCapture.swift`：
   - `ignoreShadowsSingleWindow` / `ignoreGlobalClipSingleWindow` 放入 `if #available(macOS 14.0, *)`；
+  - `SCContentFilter.contentRect` / `pointPixelScale`（macOS 14.0+）放入 `#available(macOS 14.0, *)`，macOS 13 直接以窗口 bounds 预估像素尺寸并走 `CGWindowListCreateImage`；
   - macOS 13 路径用 `CGWindowListCreateImage(..., .optionIncludingWindow, ...)` 截图（废弃但 13 可用），macOS 14+ 继续走 `SCScreenshotManager`；
 - `PermissionGuide.swift`：macOS 13 上用 60Hz `Timer` 替代 `NSPanel.displayLink`；
 - `AXWorker.swift`：移除自定义 `SerialExecutor`，让 actor 使用默认串行 executor，避免 `ExecutorJob` witness 符号；

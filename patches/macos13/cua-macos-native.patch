@@ -193,10 +193,39 @@ index c468d95..14cae44 100644
  import Darwin
  import CryptoKit
 diff --git a/packages/computer-use/cua-macos/native/Sources/CuaNative/WindowCapture.swift b/packages/computer-use/cua-macos/native/Sources/CuaNative/WindowCapture.swift
-index 0d167f4..c7cc0ef 100644
+index 0d167f4..6575034 100644
 --- a/packages/computer-use/cua-macos/native/Sources/CuaNative/WindowCapture.swift
 +++ b/packages/computer-use/cua-macos/native/Sources/CuaNative/WindowCapture.swift
-@@ -115,33 +115,55 @@ final class WindowCapture: @unchecked Sendable {
+@@ -101,47 +101,78 @@ final class WindowCapture: @unchecked Sendable {
+             let filter = SCContentFilter(desktopIndependentWindow: window)
+             let expected = target.window.bounds
+             guard window.frame.origin.x == expected.x, window.frame.origin.y == expected.y,
+-                  window.frame.width == expected.width, window.frame.height == expected.height,
+-                  filter.contentRect.width == expected.width, filter.contentRect.height == expected.height else {
++                  window.frame.width == expected.width, window.frame.height == expected.height else {
+                 finish(.failure(NativeFailure(code: "WINDOW_CHANGED", message: "Capture surface does not match the selected window point geometry"))); return
+             }
+             let configuration = SCStreamConfiguration()
+-            let scale = Double(filter.pointPixelScale)
+-            let width = (filter.contentRect.width * scale).rounded(.up)
+-            let height = (filter.contentRect.height * scale).rounded(.up)
+-            guard let pixelsWide = Int(exactly: width), let pixelsHigh = Int(exactly: height), pixelsWide > 0, pixelsHigh > 0 else {
++            var pixelsWide = Int(exactly: expected.width.rounded(.up))
++            var pixelsHigh = Int(exactly: expected.height.rounded(.up))
++            if #available(macOS 14.0, *) {
++                // macOS 14.0 supplies the pixel scale and content rect from the filter;
++                // on older systems the window bounds are already in points and the one-shot
++                // CGWindowListCreateImage fallback returns a best-resolution image.
++                guard filter.contentRect.width == expected.width, filter.contentRect.height == expected.height else {
++                    finish(.failure(NativeFailure(code: "WINDOW_CHANGED", message: "Capture surface does not match the selected window point geometry"))); return
++                }
++                let scale = Double(filter.pointPixelScale)
++                pixelsWide = Int(exactly: (filter.contentRect.width * scale).rounded(.up))
++                pixelsHigh = Int(exactly: (filter.contentRect.height * scale).rounded(.up))
++            }
++            guard let pixelsWide, let pixelsHigh, pixelsWide > 0, pixelsHigh > 0 else {
+                 finish(.failure(NativeFailure(code: "NATIVE_ERROR", message: "Capture reported invalid pixel dimensions"))); return
+             }
              configuration.width = pixelsWide
              configuration.height = pixelsHigh
              configuration.showsCursor = false
