@@ -76,3 +76,12 @@ track-upstream.yml (cron / workflow_dispatch)
 - 大小：305,739,937 bytes
 - 构建 run：https://github.com/macos12-alive/dsh-desktop-macos12/actions/runs/48737338488
 - 说明：该版本由 upstream source tag + `package:desktop:mac:x64:unsigned` 构建；runner 上 LibreOffice smoke 超时，但 DMG 已产出并以 unsigned 形式发布，属于实验性构建，正式分发需 Developer ID 签名和 notarization。
+
+## 已发布的 macOS 13.5 兼容构建
+
+- 上游 tag：`dsh-v0.3.0-rc.2`
+- Release：https://github.com/macos12-alive/dsh-desktop-macos12/releases/tag/dsh-v0.3.0-rc.2-macos13
+- Asset：`DSH-0.3.0-rc.2-macos13-x64.dmg`（480,829,034 bytes，SHA256 `38581963cda6c7039a2105140668c412dbfbb39604547544613e94802bbe978c`）以及 `SHA256SUMS.txt`
+- 构建 run：https://github.com/macos12-alive/dsh-desktop-macos12/actions/runs/49630489206
+- 日志证据：`verify.sh --target 13.5` 输出 `OK: required binaries and plist within target`；helper / app-cast / animator 的 `check_minos.py` 均为 `macOS <= 13.0.0`；Pillow/animator/helper 均在 macOS 13 路径重建。
+- 实际最低系统：macOS 13.5（内置 Node.js 24.22.3 官方二进制要求 macOS 13.5；CUA helper 本身为 13.0）。
