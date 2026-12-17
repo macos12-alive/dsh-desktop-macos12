@@ -43,15 +43,27 @@ jobs:
         id: artifact
         if: always()
         run: |
-          set -e
+          set -euo pipefail
           dmg=$(find source -type f -name '*.dmg' | head -1)
-          zip=$(find source -type f -name '*.zip' -size +100M | head -1)
           echo "dmg=$dmg"
-          echo "zip=$zip"
           if [ -z "$dmg" ]; then echo 'no dmg produced' >&2; exit 2; fi
           mkdir -p dist
           cp "$dmg" "dist/DSH-${{ inputs.tag }}-mac-x64.dmg"
-          [ -z "$zip" ] || cp "$zip" "dist/DSH-${{ inputs.tag }}-mac-x64.zip"
+          # Build the ZIP from the app inside the produced DMG. The unsigned desktop
+          # build leaves Electron's own runtime zip under .desktop-build/downloads;
+          # taking the first large *.zip would publish that runtime instead of the app.
+          mnt=$(mktemp -d "${RUNNER_TEMP:-/tmp}/dsh-dmg.XXXXXX")
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
+          app=$(find "$mnt" -maxdepth 2 -name 'DeepSeek Harness.app' -type d -print -quit)
+          if [ -z "$app" ]; then
+            hdiutil detach "$mnt" -force >/dev/null 2>&1 || true
+            echo 'no DeepSeek Harness.app in dmg' >&2
+            exit 2
+          fi
+          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/DSH-${{ inputs.tag }}-mac-x64.zip"
+          hdiutil detach "$mnt" >/dev/null
+          rm -rf "$mnt"
+          ls -lh dist
           echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
           echo "asset=dist/DSH-${{ inputs.tag }}-mac-x64.dmg" >> "$GITHUB_OUTPUT"
       - name: Upload artifact

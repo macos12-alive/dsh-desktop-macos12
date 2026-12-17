@@ -24,9 +24,11 @@
 
 因此只改 minOS / 只改 plist 无法运行，必须重编并替换 API。
 
-## 补丁内容（patches/macos13）
+## 源码变换（scripts/macos13/patch_upstream.py）
 
-### cua-macos-native.patch
+旧实现使用 `patches/macos13/*.patch` 静态 diff；上游 0.3.0-rc.3 修改了 `CaptureSession.swift` 与 `WindowFeedback.swift` 等上下文，导致 `git apply` 失败、macOS 13 release 运行中断。现在改由锚点式 Python 脚本应用以下变换：
+
+### CUA macOS native
 
 - `Package.swift`：`.macOS(.v13)`，`swiftLanguageModes: [.v5]`（Swift 6.2.1 在 Swift 6 模式下对这份代码报 `SendingRisksDataRace`，且 Swift 5 模式配合 `-disable-round-trip-debug-types` 可稳定编译并保留 `@MainActor` 等隔离语义）；
 - `Info.plist`：`LSMinimumSystemVersion 13.0`；
@@ -39,13 +41,13 @@
 - `ApplicationDiscovery.swift` / `SharedHelperRuntime.swift`：`@preconcurrency import AppKit`；
 - `NativePlatform.swift`：图标候选循环改为普通 for 循环，避免 closure 隔离错误。
 
-### cua-animations-native.patch
+### CUA animations native
 
 - `Package.swift`：`.macOS(.v13)`、`swiftLanguageModes: [.v5]`；
 - `WindowFeedback.swift`：`NSView.displayLink` 放到 `#available(macOS 14.0, *)`，macOS 13 用 `Timer` 回退；
 - `build.mjs`：Swift 构建增加 `-Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types`（Swift 6.2 Swift 5 模式需要）。
 
-### app-cast-native.patch
+### app-cast native
 
 - `build.mjs`：`-target x86_64-apple-macosx13.0`；
 - `CaptureSession.swift`：`preservesAspectRatio` / `ignoreShadowsSingleWindow` 加 `#available(macOS 14.0, *)`，`SCStreamFrameInfo.screenRect` 加 `#available(macOS 13.1, *)`，`SCContentFilter.pointPixelScale`（macOS 14+）加 `#available` 并用 `NSScreen.backingScaleFactor` 回退。
@@ -69,5 +71,5 @@
 
 - 发布包为 ad-hoc 签名；正式分发需要 Developer ID 签名与 notarization；
 - `app.asar.unpacked` 中仍有可选第三方模块声明 minOS > 13.5（`sherpa-onnx.node` 15.0、`rg` 15.5、`node-pty` 15.5、`spawn-helper` 15.5、`node-addon-require-builtin` 15.0）。它们不影响 `verify.sh` 的 required 门槛，但用到这些可选功能时在 13 上可能失败；
-- 上游后续 tag 若修改了 CUA helper 源码或 Python 包版本，`patches/macos13/*.patch` 或重建脚本可能需要同步更新；workflow 在 patch 无法应用时会失败，不会发布错误产物；
+- 上游后续 tag 若修改了 CUA helper 源码或 Python 包版本，`scripts/macos13/patch_upstream.py` 的锚点或重建脚本可能需要同步更新；workflow 在锚点缺失时会失败，不会发布错误产物；
 - macOS 12 仍不可行。

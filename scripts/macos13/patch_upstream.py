@@ -1,0 +1,495 @@
+#!/usr/bin/env python3
+"""Rewrite an upstream deepseek-harness checkout for the macOS 13 compatibility build.
+
+The earlier implementation used static unified diffs under patches/macos13. Upstream
+refactors these CUA files between tags (rc.2 -> rc.3 changed CaptureSession.swift and
+WindowFeedback.swift), so patch context broke and the scheduled macOS 13 job failed
+before building anything. Each transformation here is anchored on a small code
+fragment and applied idempotently. A missing anchor stops the job before a binary is
+produced, so a release can never silently keep macOS 14-only code.
+"""
+from __future__ import annotations
+
+import argparse
+import pathlib
+
+
+class Patcher:
+    def __init__(self, source: pathlib.Path) -> None:
+        self.source = source
+        self.applied = 0
+        self.already = 0
+
+    def replace(self, rel: str, old: str, new: str, label: str) -> None:
+        path = self.source / rel
+        if not path.is_file():
+            raise SystemExit(f"missing upstream file: {rel}")
+        text = path.read_text()
+        if old in text:
+            path.write_text(text.replace(old, new, 1))
+            self.applied += 1
+            print(f"patched {rel}: {label}")
+            return
+        if new in text:
+            self.already += 1
+            print(f"already patched {rel}: {label}")
+            return
+        raise SystemExit(f"anchor missing in {rel} ({label}); upstream changed this code")
+
+
+def cua_macos(p: Patcher) -> None:
+    base = "packages/computer-use/cua-macos/native"
+    p.replace(f"{base}/Package.swift", "    platforms: [.macOS(.v14)],", "    platforms: [.macOS(.v13)],", "platform")
+    p.replace(f"{base}/Package.swift", "    swiftLanguageModes: [.v6]", "    swiftLanguageModes: [.v5]", "language mode")
+    p.replace(
+        f"{base}/Info.plist",
+        "    <key>LSMinimumSystemVersion</key>\n    <string>14.0</string>",
+        "    <key>LSMinimumSystemVersion</key>\n    <string>13.0</string>",
+        "Info.plist minimum",
+    )
+
+    # ExecutorJob / the new SerialExecutor requirement only exist on macOS 14.
+    # Let AXWorker use the actor's default serial executor instead.
+    p.replace(
+        f"{base}/Sources/CuaNative/AXWorker.swift",
+        r"""final class NativeSerialExecutor: SerialExecutor {
+    private let queue = DispatchQueue(label: "dsh.cua.ax")
+    func enqueue(_ job: consuming ExecutorJob) {
+        let unowned = UnownedJob(job)
+        let executor = asUnownedSerialExecutor()
+        queue.async { unowned.runSynchronously(on: executor) }
+    }
+    func checkIsolated() { dispatchPrecondition(condition: .onQueue(queue)) }
+}
+
+""",
+        "",
+        "drop NativeSerialExecutor",
+    )
+    p.replace(
+        f"{base}/Sources/CuaNative/AXWorker.swift",
+        r"""    nonisolated let executor = NativeSerialExecutor()
+    nonisolated var unownedExecutor: UnownedSerialExecutor { executor.asUnownedSerialExecutor() }
+""",
+        "",
+        "drop custom actor executor",
+    )
+
+    p.replace(
+        f"{base}/Sources/CuaNative/ApplicationDiscovery.swift",
+        "// Installed application discovery is bounded to standard macOS application directories.\nimport AppKit\n",
+        "// Installed application discovery is bounded to standard macOS application directories.\n@preconcurrency import AppKit\n",
+        "preconcurrency AppKit",
+    )
+    p.replace(
+        f"{base}/Sources/CuaNative/SharedHelperRuntime.swift",
+        "// Version and executable-path locks outlive every client and release only at process exit.\nimport AppKit\n",
+        "// Version and executable-path locks outlive every client and release only at process exit.\n@preconcurrency import AppKit\n",
+        "preconcurrency AppKit",
+    )
+    p.replace(
+        f"{base}/Sources/CuaNative/NativePlatform.swift",
+        r"""    static func icon(candidates: [String?]) -> String? {
+        candidates.lazy.compactMap { $0.flatMap(icon(at:)) }.first ?? genericIcon
+    }
+""",
+        r"""    static func icon(candidates: [String?]) -> String? {
+        for candidate in candidates {
+            if let candidate, let artwork = icon(at: candidate) { return artwork }
+        }
+        return genericIcon
+    }
+""",
+        "icon candidate loop",
+    )
+
+    # NSPanel.displayLink is macOS 14+; use a 60 Hz Timer on macOS 13.
+    pg = f"{base}/Sources/CuaNative/PermissionGuide.swift"
+    p.replace(pg, "    private var link: CADisplayLink?\n", "    private var link: AnyObject?\n    private var timer: Timer?\n", "display link storage")
+    p.replace(
+        pg,
+        r"""        let link = panel.displayLink(target: self, selector: #selector(displayFrame))
+        link.isPaused = true
+        link.add(to: .main, forMode: .common)
+        self.link = link
+""",
+        r"""        if #available(macOS 14.0, *) {
+            let link = panel.displayLink(target: self, selector: #selector(displayFrame))
+            link.isPaused = true
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        } else {
+            // macOS 13 fallback: a paused timer is toggled while the pinned Settings window is dragged.
+            let timer = Timer(timeInterval: 1.0 / 60.0, target: self, selector: #selector(timerFrame), userInfo: nil, repeats: true)
+            timer.tolerance = 0.005
+            RunLoop.main.add(timer, forMode: .common)
+            timer.fireDate = .distantFuture
+            self.timer = timer
+        }
+""",
+        "display link init fallback",
+    )
+    p.replace(
+        pg,
+        r"""    func receive(_ type: NSEvent.EventType, windowNumber: Int) {
+        guard let link else { return }
+        if type == .leftMouseDragged && windowNumber == Int(windowID) {
+            isDragging = true
+            link.isPaused = false
+        } else if type == .leftMouseUp {
+            finishDrag()
+        }
+    }
+
+    func finishDrag() {
+        guard isDragging else { return }
+        isDragging = false
+        link?.isPaused = true
+        align()
+    }
+
+    @objc func displayFrame() {
+        guard let link, !link.isPaused else { return }
+        link.isPaused = true
+        align()
+    }
+
+    func invalidate() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        link?.invalidate()
+        link = nil
+        isDragging = false
+    }
+""",
+        r"""    private var isActive: Bool { link != nil || timer != nil }
+
+    func receive(_ type: NSEvent.EventType, windowNumber: Int) {
+        guard isActive else { return }
+        if type == .leftMouseDragged && windowNumber == Int(windowID) {
+            isDragging = true
+            setActive(true)
+        } else if type == .leftMouseUp {
+            finishDrag()
+        }
+    }
+
+    private func setActive(_ active: Bool) {
+        if #available(macOS 14.0, *) {
+            (link as? CADisplayLink)?.isPaused = !active
+        } else {
+            timer?.fireDate = active ? Date() : .distantFuture
+        }
+    }
+
+    func finishDrag() {
+        guard isDragging else { return }
+        isDragging = false
+        setActive(false)
+        align()
+    }
+
+    @objc func displayFrame() {
+        if #available(macOS 14.0, *) {
+            guard let link = link as? CADisplayLink, !link.isPaused else { return }
+            link.isPaused = true
+            align()
+        }
+    }
+
+    @objc func timerFrame() {
+        guard let timer, timer.fireDate != .distantFuture else { return }
+        timer.fireDate = .distantFuture
+        align()
+    }
+
+    func invalidate() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if #available(macOS 14.0, *) { (link as? CADisplayLink)?.invalidate() }
+        link = nil
+        timer?.invalidate()
+        timer = nil
+        isDragging = false
+    }
+""",
+        "display link timer fallback",
+    )
+
+    # ScreenCaptureKit geometry APIs and SCScreenshotManager are macOS 14+.
+    wc = f"{base}/Sources/CuaNative/WindowCapture.swift"
+    p.replace(
+        wc,
+        r"""            guard window.frame.origin.x == expected.x, window.frame.origin.y == expected.y,
+                  window.frame.width == expected.width, window.frame.height == expected.height,
+                  filter.contentRect.width == expected.width, filter.contentRect.height == expected.height else {
+""",
+        r"""            guard window.frame.origin.x == expected.x, window.frame.origin.y == expected.y,
+                  window.frame.width == expected.width, window.frame.height == expected.height else {
+""",
+        "window bounds guard",
+    )
+    p.replace(
+        wc,
+        r"""            let configuration = SCStreamConfiguration()
+            let scale = Double(filter.pointPixelScale)
+            let width = (filter.contentRect.width * scale).rounded(.up)
+            let height = (filter.contentRect.height * scale).rounded(.up)
+            guard let pixelsWide = Int(exactly: width), let pixelsHigh = Int(exactly: height), pixelsWide > 0, pixelsHigh > 0 else {
+""",
+        r"""            let configuration = SCStreamConfiguration()
+            var pixelsWide = Int(exactly: expected.width.rounded(.up))
+            var pixelsHigh = Int(exactly: expected.height.rounded(.up))
+            if #available(macOS 14.0, *) {
+                // macOS 14.0 supplies the pixel scale and content rect from the filter;
+                // on older systems the window bounds are already in points and the one-shot
+                // CGWindowListCreateImage fallback returns a best-resolution image.
+                guard filter.contentRect.width == expected.width, filter.contentRect.height == expected.height else {
+                    finish(.failure(NativeFailure(code: "WINDOW_CHANGED", message: "Capture surface does not match the selected window point geometry"))); return
+                }
+                let scale = Double(filter.pointPixelScale)
+                pixelsWide = Int(exactly: (filter.contentRect.width * scale).rounded(.up))
+                pixelsHigh = Int(exactly: (filter.contentRect.height * scale).rounded(.up))
+            }
+            guard let pixelsWide, let pixelsHigh, pixelsWide > 0, pixelsHigh > 0 else {
+""",
+        "filter geometry fallback",
+    )
+    p.replace(
+        wc,
+        r"""            // Attached sheets can otherwise capture the entire document window scaled to the sheet's dimensions.
+            if #available(macOS 14.2, *) { configuration.includeChildWindows = false }
+            configuration.ignoreShadowsSingleWindow = true
+            configuration.ignoreGlobalClipSingleWindow = true
+""",
+        r"""            if #available(macOS 14.0, *) {
+                // Attached sheets can otherwise capture the entire document window scaled to the sheet's dimensions.
+                if #available(macOS 14.2, *) { configuration.includeChildWindows = false }
+                configuration.ignoreShadowsSingleWindow = true
+                configuration.ignoreGlobalClipSingleWindow = true
+            }
+""",
+        "stream configuration options",
+    )
+
+    old_shot = r"""            SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration) { image, error in
+                trace?.mark("capture-image.end")
+                if isCancelled() { finish(.failure(Self.cancelled())); return }
+                guard let image else { finish(.failure(Self.captureFailure(error))); return }
+                guard image.width == pixelsWide, image.height == pixelsHigh else {
+                    finish(.failure(NativeFailure(code: "WINDOW_CHANGED", message: "Capture pixel dimensions changed from the selected window geometry"))); return
+                }
+                trace?.mark("png-encode.queued")
+                encoder.async {
+                    do {
+                        if isCancelled() { finish(.failure(Self.cancelled())); return }
+                        try cancellation.check()
+                        trace?.mark("png-encode.begin")
+                        let png = try autoreleasepool { try Self.encode(image) }
+                        trace?.mark("png-encode.end")
+                        if isCancelled() { finish(.failure(Self.cancelled())); return }
+                        try cancellation.check()
+                        finish(.success(png))
+                    } catch let error as NativeFailure { finish(.failure(error)) }
+                    catch { finish(.failure(Self.captureFailure(error))) }
+                }
+            }
+"""
+    indented = "\n".join(("    " + line) if line.strip() else line for line in old_shot.splitlines())
+    new_shot = (
+        "            if #available(macOS 14.0, *) {\n"
+        + indented
+        + "\n            } else {\n"
+        + r"""                // macOS 12.3-13.x fallback: CGWindowListCreateImage is deprecated on macOS 14 but
+                // remains the public one-shot window capture API on older systems.
+                guard let image = CGWindowListCreateImage(CGRect.null, .optionIncludingWindow, CGWindowID(target.window.windowID), [.boundsIgnoreFraming, .bestResolution]) else {
+                    finish(.failure(Self.captureFailure(nil))); return
+                }
+                trace?.mark("capture-image.end")
+                if isCancelled() { finish(.failure(Self.cancelled())); return }
+                do {
+                    try cancellation.check()
+                    trace?.mark("png-encode.begin")
+                    let png = try autoreleasepool { try Self.encode(image) }
+                    trace?.mark("png-encode.end")
+                    if isCancelled() { finish(.failure(Self.cancelled())); return }
+                    try cancellation.check()
+                    finish(.success(png))
+                } catch let error as NativeFailure { finish(.failure(error)) }
+                catch { finish(.failure(Self.captureFailure(error))) }
+            }
+"""
+    )
+    p.replace(wc, old_shot, new_shot, "screenshot fallback")
+
+
+def cua_animations(p: Patcher) -> None:
+    base = "packages/computer-use/cua-animations/native"
+    p.replace(f"{base}/Package.swift", "    platforms: [.macOS(.v14)],", "    platforms: [.macOS(.v13)],", "platform")
+    p.replace(f"{base}/Package.swift", "    swiftLanguageModes: [.v6]", "    swiftLanguageModes: [.v5]", "language mode")
+    p.replace(
+        f"{base}/build.mjs",
+        r"""    '--product', 'dsh-cua-animator', '--arch', arch === 'x64' ? 'x86_64' : 'arm64'])
+""",
+        r"""    '--product', 'dsh-cua-animator', '--arch', arch === 'x64' ? 'x86_64' : 'arm64',
+    '-Xswiftc', '-Xfrontend', '-Xswiftc', '-disable-round-trip-debug-types'])
+""",
+        "swift 5 round-trip workaround flag",
+    )
+
+    wf = f"{base}/macos/WindowFeedback.swift"
+    p.replace(wf, "    private var followLink: CADisplayLink?\n", "    private var followLink: AnyObject?\n    private var followTimer: Timer?\n", "display link storage")
+    p.replace(
+        wf,
+        r"""    // Interactive resize can deliver move notifications in batches. Sample only during a geometry burst.
+    private func follow(_ view: NSView) {
+        followUntil = .now.advanced(by: .milliseconds(100))
+        guard followLink == nil else { return }
+        let link = view.displayLink(target: self, selector: #selector(followFrame))
+        link.add(to: .main, forMode: .common)
+        followLink = link
+    }
+
+    @objc private func followFrame() {
+        if ContinuousClock.now >= followUntil {
+            followLink?.invalidate()
+            followLink = nil
+        } else {
+            invalidate()
+        }
+    }
+""",
+        r"""    // Interactive resize can deliver move notifications in batches. Sample only during a geometry burst.
+    private func follow(_ view: NSView) {
+        followUntil = .now.advanced(by: .milliseconds(100))
+        guard followLink == nil && followTimer == nil else { return }
+        if #available(macOS 14.0, *) {
+            let link = view.displayLink(target: self, selector: #selector(followFrame))
+            link.add(to: .main, forMode: .common)
+            followLink = link
+        } else {
+            // macOS 13 fallback: a 60 Hz timer replaces NSView.displayLink.
+            let timer = Timer(timeInterval: 1.0 / 60.0, target: self, selector: #selector(followTimerFrame), userInfo: nil, repeats: true)
+            timer.tolerance = 0.005
+            RunLoop.main.add(timer, forMode: .common)
+            followTimer = timer
+        }
+    }
+
+    @objc private func followFrame() {
+        if ContinuousClock.now >= followUntil {
+            if #available(macOS 14.0, *) { (followLink as? CADisplayLink)?.invalidate() }
+            followLink = nil
+        } else {
+            invalidate()
+        }
+    }
+
+    @objc private func followTimerFrame() {
+        if ContinuousClock.now >= followUntil {
+            followTimer?.invalidate()
+            followTimer = nil
+        } else {
+            invalidate()
+        }
+    }
+""",
+        "display link timer fallback",
+    )
+    p.replace(
+        wf,
+        r"""        followLink?.invalidate()
+        followLink = nil
+        if let dragMonitor {
+""",
+        r"""        if #available(macOS 14.0, *) { (followLink as? CADisplayLink)?.invalidate() }
+        followLink = nil
+        followTimer?.invalidate()
+        followTimer = nil
+        if let dragMonitor {
+""",
+        "display link cleanup",
+    )
+
+
+def app_cast(p: Patcher) -> None:
+    base = "packages/computer-use/app-cast/native"
+    p.replace(f"{base}/build.mjs", "'-apple-macosx14.0'", "'-apple-macosx13.0'", "swiftc deployment target")
+    cs = f"{base}/macos/CaptureSession.swift"
+    p.replace(
+        cs,
+        "import Foundation\nimport ScreenCaptureKit\nimport CoreMedia\n",
+        "import AppKit\nimport Foundation\nimport ScreenCaptureKit\nimport CoreMedia\n",
+        "AppKit import",
+    )
+    p.replace(
+        cs,
+        "        self.pixelScale = max(1, Double(selected.filter.pointPixelScale))\n",
+        r"""        var scale: Double
+        if #available(macOS 14.0, *) {
+            scale = Double(selected.filter.pointPixelScale)
+        } else {
+            // macOS 13 fallback: SCContentFilter.pointPixelScale is macOS 14+;
+            // pick the backing scale of the screen containing the selected window.
+            let windowFrame = selected.window.frame
+            let primaryHeight = NSScreen.screens.first?.frame.height ?? windowFrame.maxY
+            let nsFrame = CGRect(x: windowFrame.minX, y: primaryHeight - windowFrame.maxY,
+                                 width: windowFrame.width, height: windowFrame.height)
+            let screen = NSScreen.screens.first { $0.frame.intersects(nsFrame) } ?? NSScreen.main
+            scale = Double(screen?.backingScaleFactor ?? 1)
+        }
+        self.pixelScale = max(1, scale)
+""",
+        "pixel scale fallback",
+    )
+    p.replace(
+        cs,
+        r"""        configuration.scalesToFit = true
+        configuration.preservesAspectRatio = false
+        configuration.ignoreShadowsSingleWindow = true
+""",
+        r"""        configuration.scalesToFit = true
+        if #available(macOS 14.0, *) {
+            configuration.preservesAspectRatio = false
+            configuration.ignoreShadowsSingleWindow = true
+        }
+""",
+        "stream configuration options",
+    )
+    p.replace(
+        cs,
+        r"""        guard let rectValue = info[.screenRect] as? [String: Any],
+              let rect = CGRect(dictionaryRepresentation: rectValue as CFDictionary), rect.width.isFinite, rect.height.isFinite,
+              rect.width > 0, rect.height > 0 else { return }
+""",
+        r"""        var candidate: CGRect?
+        if #available(macOS 13.1, *) {
+            if let rectValue = info[.screenRect] as? [String: Any] {
+                candidate = CGRect(dictionaryRepresentation: rectValue as CFDictionary)
+            }
+        }
+        guard let rect = candidate, rect.width.isFinite, rect.height.isFinite,
+              rect.width > 0, rect.height > 0 else { return }
+""",
+        "screenRect availability",
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", required=True, type=pathlib.Path, help="deepseek-harness checkout")
+    args = parser.parse_args()
+    source = args.source.resolve()
+    if not (source / "packages/computer-use").is_dir():
+        raise SystemExit(f"not a deepseek-harness checkout: {source}")
+
+    patcher = Patcher(source)
+    cua_macos(patcher)
+    cua_animations(patcher)
+    app_cast(patcher)
+    print(f"source transformations: {patcher.applied} applied, {patcher.already} already present")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

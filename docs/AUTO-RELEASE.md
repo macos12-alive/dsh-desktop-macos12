@@ -45,7 +45,7 @@ track-upstream.yml (cron / workflow_dispatch)
               v
         macos-15-intel:
           checkout upstream tag
-          git apply patches/macos13/*.patch
+          python3 scripts/macos13/patch_upstream.py --source .
           pnpm install
           build_pillow_deps.sh (macOS 13.0 deps)
           build_python_wheels.py (numpy/pandas/Pillow/lxml, macosx_13_0_x86_64)
@@ -57,7 +57,8 @@ track-upstream.yml (cron / workflow_dispatch)
 ```
 
 - 已有同名 release 且 `force!=true` 时直接跳过；
-- 补丁应用或验证失败时 workflow 失败，不发布；
+- 补丁/源码变换应用或验证失败时 workflow 失败，不发布；
+- `build-source-tag.yml` 的 ZIP 资产从生成的 DMG 中提取 `DeepSeek Harness.app` 后用 `ditto` 打包；早期版本的 `find source -name '*.zip' -size +100M` 曾误把 `.desktop-build/downloads` 里的 Electron runtime zip 当发布资产（rc.2/rc.3 已修正）。
 - 详细设计与本地验证记录见 [MACOS13.md](MACOS13.md)。
 
 ## 已发布验证

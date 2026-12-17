@@ -96,17 +96,9 @@ jobs:
           path: source
           persist-credentials: false
 
-      - name: Apply macOS 13 source patches
+      - name: Apply macOS 13 source transformations
         working-directory: source
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          patches=(../patches/macos13/*.patch)
-          [ ${#patches[@]} -gt 0 ] || { echo "no macOS 13 patches found" >&2; exit 2; }
-          for patch in "${patches[@]}"; do
-            echo "applying $patch"
-            git apply --verbose "$patch"
-          done
+        run: python3 ../scripts/macos13/patch_upstream.py --source .
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -185,7 +177,7 @@ jobs:
       - name: Resolve macOS 13 Computer Use helper cache key
         id: helper-key
         run: |
-          key="macos13-helper-${{ needs.prepare.outputs.tag }}-$(shasum -a 256 patches/macos13/cua-macos-native.patch patches/macos13/app-cast-native.patch scripts/macos13/build_cua_helper.py | shasum -a 256 | cut -d' ' -f1)"
+          key="macos13-helper-${{ needs.prepare.outputs.tag }}-$(shasum -a 256 scripts/macos13/patch_upstream.py scripts/macos13/build_cua_helper.py | shasum -a 256 | cut -d' ' -f1)"
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
       - name: Restore macOS 13 Computer Use helper cache

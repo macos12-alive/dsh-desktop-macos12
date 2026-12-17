@@ -22,7 +22,7 @@
 
 `macos13-release.yml` 在 `macos-15-intel` 上执行：
 
-1. 检出上游 tag 源码，应用 `patches/macos13/*.patch`；
+1. 检出上游 tag 源码，运行 `scripts/macos13/patch_upstream.py` 应用 macOS 13 源码变换（锚点式替换；上游重构导致锚点缺失时会失败，不会生成错误产物）；
 2. 用 Python 3.12 从源码重建 numpy/pandas/Pillow/lxml 的 `macosx_13_0_x86_64` wheel（Pillow 的 jpeg/png/zlib/tiff/webp/lcms/freetype 也从源码以 macOS 13.0 编译）；
 3. 用 Swift 6.2.1 构建 `dsh-cua-native`（以及 `app-cast` companion），生成 `DSH Computer Use.app`；
 4. 从上游源码构建 unsigned x64 desktop；
@@ -43,8 +43,7 @@ scripts/package-release.sh         下载官方 DMG、读取版本/校验并准�
 scripts/repack-release.sh          可选：Electron repack 实验入口（当前不用于 release）
 scripts/electron-repack/           通用 repack 引擎
 scripts/repack/verify.sh           按 minOS 校验 .app（required / optional）
-scripts/macos13/                   macOS 13 兼容构建脚本（helper、Python wheels、app 补丁）
-patches/macos13/                   上游源码的 macOS 13 兼容补丁
+scripts/macos13/                   macOS 13 兼容构建脚本（源码变换、helper、Python wheels、app 补丁）
 upstream.lock.json                 上游 tag/main + desktop ETag/版本锁
 .github/workflows/                 自动跟踪 + source tag + macOS 13 release
 docs/AUTO-RELEASE.md               自动发布流程
@@ -69,7 +68,8 @@ dist/release.env
 
 ```sh
 git clone --branch <upstream-tag> https://github.com/deepseek-ai/deepseek-harness source
-(cd source && for p in ../patches/macos13/*.patch; do git apply "$p"; done && pnpm install --frozen-lockfile)
+python3 scripts/macos13/patch_upstream.py --source source
+(cd source && pnpm install --frozen-lockfile)
 ./scripts/macos13/build_pillow_deps.sh "$PWD/pillow-deps"
 python3 scripts/macos13/build_python_wheels.py --lock source/scripts/primary-runtime/lock.json \
   --out "$PWD/wheels" --pillow-deps "$PWD/pillow-deps"
@@ -91,4 +91,5 @@ python3 scripts/macos13/patch_app.py --app "/path/DeepSeek Harness.app" \
 
 - 不提交 DMG/构建产物；由 GitHub Actions artifact/Release 提供。
 - 官方 x64 desktop 可能落后于上游 arm64/tag；ETag 不变时不会重复构建。
-- 上游源码变更后，`patches/macos13/*.patch` 可能需要更新；`git apply` 失败时 workflow 会直接失败而不会发布错误产物。
+- 上游源码变更后，若 `scripts/macos13/patch_upstream.py` 的锚点找不到，workflow 会直接失败而不会发布错误产物。
+- 上游源码 tag 构建的 ZIP 资产从产物 DMG 内的 `DeepSeek Harness.app` 用 `ditto` 生成；不再从 `.desktop-build/downloads` 中拾取 Electron runtime 的 zip。
