@@ -86,3 +86,17 @@ track-upstream.yml (cron / workflow_dispatch)
 - 构建 run：https://github.com/macos12-alive/dsh-desktop-macos12/actions/runs/49630489206
 - 日志证据：`verify.sh --target 13.5` 输出 `OK: required binaries and plist within target`；helper / app-cast / animator 的 `check_minos.py` 均为 `macOS <= 13.0.0`；Pillow/animator/helper 均在 macOS 13 路径重建。
 - 实际最低系统：macOS 13.5（内置 Node.js 24.22.3 官方二进制要求 macOS 13.5；CUA helper 本身为 13.0）。
+
+### 0.3.0-rc.3
+
+- 上游 tag：`dsh-v0.3.0-rc.3`
+- Release：https://github.com/macos12-alive/dsh-desktop-macos12/releases/tag/dsh-v0.3.0-rc.3-macos13
+- Asset：`DSH-0.3.0-rc.3-macos13-x64.dmg`（482,461,737 bytes，SHA256 `a65dbeccd77b74ff6abf8b51408a175f3c951a9ca495549be7aec1454ebaafd5`）以及 `SHA256SUMS.txt`
+- 构建 run：https://github.com/macos12-alive/dsh-desktop-macos12/actions/runs/49962613093
+- 说明：上游 rc.3 修改了 `CaptureSession.swift`、`WindowFeedback.swift` 等文件，导致旧静态补丁无法 `git apply`（run 49824390677 失败）。现改为 `scripts/macos13/patch_upstream.py` 的锚点式源码变换；本 run 的验证日志同样确认 required 二进制全部 <= 13.5，helper/app-cast/animator 均为 minOS 13.0。
+
+### 源码 tag Release 的 ZIP 修复
+
+- `dsh-v0.3.0-rc.2` / `dsh-v0.3.0-rc.3` 的 `DSH-dsh-v0.3.0-rc.x-mac-x64.zip` 此前错误地取自 `.desktop-build/downloads/electron-v44.11.5-darwin-x64.zip`（Electron runtime），不是应用本身；`build-source-tag.yml` 已改为从产物 DMG 中提取 `DeepSeek Harness.app` 后用 `ditto` 生成 ZIP。两个已发布 Release 的 ZIP 资产也已替换：
+  - rc.3：404,791,034 bytes，SHA256 `570590990ce3fcdd6fc2a0a5e3dee7132aff7d49a19c650d5b1249e5deb4f2ba`
+  - rc.2：404,698,832 bytes，SHA256 `a9b4923d85326ddb3876cd8a8fda5578ef3b17c3bf16ee30ccc5659dab64eddf`
