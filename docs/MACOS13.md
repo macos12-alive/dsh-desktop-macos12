@@ -85,6 +85,8 @@
 
 遮挡只能用不透明窗口或另一个 Space：macOS 13.3–25.x 的 Chromium occlusion 判断只比较窗口 frame，会把透明覆盖当遮挡（Electron PR #52391），得出假近零。occluded 结果不是近零时记为测量有效性失败，而不是当作结果。
 
+滚动驱动：，用 CGEvent 合成  个滚轮事件（line 单位、delta -1 向下）；需要辅助功能权限与已登录的图形会话，因此只在本机跑。每次运行打印发出的事件数（）。
+
 输出字段：`scenario`、`main_pid`、`gpu_pid`、`renderer_pid`、`gpu_cpu_seconds`、`renderer_cpu_seconds`、`elapsed_seconds`、`macos_version`、`gpu_model`。
 
 ## 本地验证（0.3.0-rc.2，macOS 13.7.8 x86_64）
