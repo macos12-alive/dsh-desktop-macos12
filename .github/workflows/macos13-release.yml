@@ -13,6 +13,11 @@ on:
         required: false
         type: boolean
         default: false
+      window_material:
+        description: 'Window material strategy for the workspace window; empty uses the patch_upstream.py default (upstream); one of upstream, follow-window, none'
+        required: false
+        type: string
+        default: ''
   workflow_call:
     inputs:
       tag:
@@ -23,6 +28,10 @@ on:
         type: boolean
         required: false
         default: false
+      window_material:
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -98,7 +107,14 @@ jobs:
 
       - name: Apply macOS 13 source transformations
         working-directory: source
-        run: python3 ../scripts/macos13/patch_upstream.py --source .
+        env:
+          WINDOW_MATERIAL: ${{ inputs.window_material }}
+        run: |
+          args=(--source .)
+          if [ -n "${WINDOW_MATERIAL:-}" ]; then
+            args+=(--window-material "$WINDOW_MATERIAL")
+          fi
+          python3 ../scripts/macos13/patch_upstream.py "${args[@]}"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
