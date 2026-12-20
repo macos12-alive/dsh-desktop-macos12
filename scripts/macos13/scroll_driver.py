@@ -27,6 +27,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("ticks", type=int, help="number of scroll-wheel events to post")
     ap.add_argument("--interval-ms", type=int, default=16, help="delay between events (default 16 ms)")
+    ap.add_argument("--delta", type=int, default=-1, help="wheel1 delta per event; -1 = scroll down, +1 = scroll up")
     ap.add_argument("--x", type=int, default=None, help="warp the pointer to this x first")
     ap.add_argument("--y", type=int, default=None, help="warp the pointer to this y first")
     ap.add_argument("--dry-run", action="store_true", help="build the event but do not post it")
@@ -49,7 +50,7 @@ def main() -> int:
 
     posted = 0
     for i in range(args.ticks):
-        ev = lib.CGEventCreateScrollWheelEvent(None, 1, 1, -1)  # unit=line, wheel1=-1 (down)
+        ev = lib.CGEventCreateScrollWheelEvent(None, 1, 1, args.delta)  # unit=line, wheel1 from --delta
         if not ev:
             raise SystemExit("CGEventCreateScrollWheelEvent returned NULL")
         if i == 0:
@@ -62,7 +63,7 @@ def main() -> int:
         if i + 1 < args.ticks:
             time.sleep(args.interval_ms / 1000.0)
 
-    print("posted: %d scroll events (unit=line, delta=-1, interval_ms=%d, dry_run=%s)" % (posted, args.interval_ms, args.dry_run))
+    print("posted: %d scroll events (unit=line, delta=%d, interval_ms=%d, dry_run=%s)" % (posted, args.delta, args.interval_ms, args.dry_run))
     return 0
 
 
