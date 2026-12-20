@@ -416,12 +416,16 @@ def app_cast(p: Patcher) -> None:
     base = "packages/computer-use/app-cast/native"
     p.replace(f"{base}/build.mjs", "'-apple-macosx14.0'", "'-apple-macosx13.0'", "swiftc deployment target")
     cs = f"{base}/macos/CaptureSession.swift"
-    p.replace(
-        cs,
-        "import Foundation\nimport ScreenCaptureKit\nimport CoreMedia\n",
-        "import AppKit\nimport Foundation\nimport ScreenCaptureKit\nimport CoreMedia\n",
-        "AppKit import",
-    )
+    if "import AppKit" in (p.source / cs).read_text():
+        p.already += 1
+        print(f"already patched {cs}: AppKit import")
+    else:
+        p.replace(
+            cs,
+            "import Foundation\nimport ScreenCaptureKit\nimport CoreMedia\n",
+            "import AppKit\nimport Foundation\nimport ScreenCaptureKit\nimport CoreMedia\n",
+            "AppKit import",
+        )
     p.replace(
         cs,
         "        self.pixelScale = max(1, Double(selected.filter.pointPixelScale))\n",
@@ -475,10 +479,147 @@ def app_cast(p: Patcher) -> None:
     )
 
 
+WINDOW_MATERIALS = ("upstream", "follow-window", "none")
+
+
+def _window_step(p: Patcher, rel: str, old: str, new: str, label: str) -> None:
+    """One window-material source edit.
+
+    Patcher.replace treats `new in text` as an already-applied signal. That is not
+    reliable for these strings: main.ts already contains chromeFallbackFill() six
+    times and '#00000000' twice. Every `new` below therefore carries a
+    `window-material=` comment that exists only in the transformed state, and
+    desktop_window_material asserts the expected final text afterwards.
+    """
+    path = p.source / rel
+    text = path.read_text()
+    if old in text:
+        path.write_text(text.replace(old, new, 1))
+        p.applied += 1
+        print(f"patched {rel}: {label}")
+        return
+    if new in text:
+        p.already += 1
+        print(f"already patched {rel}: {label}")
+        return
+    raise SystemExit(f"anchor missing in {rel} ({label}); upstream changed this code")
+
+
+def _assert_window_material(source: pathlib.Path, strategy: str) -> None:
+    """Post-transform assertion on the expected final text (not the Patcher counters)."""
+    main = (source / "apps/desktop/src/main.ts").read_text()
+    if strategy == "follow-window":
+        if main.count("visualEffectState: 'followWindow' as const") != 1:
+            raise SystemExit("window material assertion: follow-window visualEffectState missing")
+        if "'active' as const" in main:
+            raise SystemExit("window material assertion: follow-window still has the active value")
+    elif strategy == "none":
+        if "vibrancy: 'sidebar' as const" in main:
+            raise SystemExit("window material assertion: none still has vibrancy")
+        if "'#00000000'" in main:
+            raise SystemExit("window material assertion: none still has a transparent background")
+        if "window.setVibrancy('sidebar')" in main:
+            raise SystemExit("window material assertion: none still re-enables vibrancy")
+        if "visualEffectState" in main:
+            raise SystemExit("window material assertion: none still has visualEffectState")
+
+
+def desktop_window_material(p: Patcher, strategy: str) -> None:
+    """Bake the macOS window material strategy into apps/desktop/src/main.ts (build-time).
+
+    `upstream` is a no-op: the upstream source already carries the default
+    (vibrancy sidebar + visualEffectState active). `follow-window` follows the
+    window active state; `none` removes vibrancy and uses the opaque fill.
+    """
+    if strategy == "upstream":
+        return
+    rel = "apps/desktop/src/main.ts"
+    test = "apps/desktop/tests/main-startup.spec.ts"
+    if strategy == "follow-window":
+        _window_step(
+            p, rel,
+            "      // 'active' keeps the vibrancy material stable when the window blurs;\n"
+            "      // 'followWindow' washes the sidebar out behind an unfocused window.\n"
+            "      visualEffectState: 'active' as const,\n",
+            "      // window-material=follow-window: follow the window's active state\n"
+            "      // (Electron's default); 'active' keeps the material stable while blurred.\n"
+            "      visualEffectState: 'followWindow' as const,\n",
+            "follow-window visualEffectState",
+        )
+    elif strategy == "none":
+        _window_step(
+            p, rel,
+            "    // hiddenInset places traffic lights inside the sidebar; sidebar vibrancy\n"
+            "    // needs a transparent window background to show through the page.\n"
+            "    ...(process.platform === 'darwin' ? {\n"
+            "      titleBarStyle: 'hiddenInset' as const,\n"
+            "      trafficLightPosition: { x: 16, y: 18 },\n"
+            "      vibrancy: 'sidebar' as const,\n"
+            "      // 'active' keeps the vibrancy material stable when the window blurs;\n"
+            "      // 'followWindow' washes the sidebar out behind an unfocused window.\n"
+            "      visualEffectState: 'active' as const,\n"
+            "      backgroundColor: '#00000000',\n",
+            "    // window-material=none: no vibrancy; an opaque workspace background.\n"
+            "    ...(process.platform === 'darwin' ? {\n"
+            "      titleBarStyle: 'hiddenInset' as const,\n"
+            "      trafficLightPosition: { x: 16, y: 18 },\n"
+            "      backgroundColor: chromeFallbackFill(),\n",
+            "none darwin window options",
+        )
+        _window_step(
+            p, rel,
+            "    // Deminiaturize reattaches the NSVisualEffectView material late\n"
+            "    // (electron/electron#25368), so a transparent window shows the desktop\n"
+            "    // through the sidebar until then. Paint an opaque base while minimized or\n"
+            "    // hidden so the deminiaturize animation and the reattachment gap show a\n"
+            "    // solid fill; restoring flips back, and the null -> 'sidebar' transition\n"
+            "    // forces the material to reattach.\n",
+            "    // window-material=none: no vibrancy material exists to reattach, so paint\n"
+            "    // the opaque base while minimized or hidden and return to the opaque fill\n"
+            "    // when the window is visible again.\n",
+            "none applyBackdrop comment",
+        )
+        _window_step(
+            p, rel,
+            "      } else {\n        window.setVibrancy('sidebar')\n        window.setBackgroundColor('#00000000')\n      }",
+            "      } else {\n        // window-material=none: no material to re-enable.\n        window.setBackgroundColor(chromeFallbackFill())\n      }",
+            "none applyBackdrop visible branch",
+        )
+        # main-startup.spec.ts: re-expect the three darwin vibrancy assertions.
+        _window_step(
+            p, test,
+            "      expect(window.options).toMatchObject({ titleBarStyle: 'hiddenInset', vibrancy: 'sidebar', backgroundColor: '#00000000', acceptFirstMouse: true })",
+            "      expect(window.options).toMatchObject({ titleBarStyle: 'hiddenInset', backgroundColor: '#f9fafb', acceptFirstMouse: true })\n      expect(window.options).not.toHaveProperty('vibrancy')",
+            "none test titlebar styling",
+        )
+        _window_step(
+            p, test,
+            "        else expect(window.options).toMatchObject({ backgroundColor: '#00000000', vibrancy: 'sidebar' })",
+            "        else expect(window.options).toMatchObject({ backgroundColor: color })",
+            "none test host theme",
+        )
+        _window_step(
+            p, test,
+            "    // Restoring re-requests the material and returns to the transparent base.\n    window.minimized = false\n    window.emit('restore')\n    expect(window.setVibrancy).toHaveBeenLastCalledWith('sidebar')\n    expect(window.setBackgroundColor).toHaveBeenLastCalledWith('#00000000')",
+            "    // Restoring returns to the opaque fill; window-material=none has no material.\n    window.minimized = false\n    window.emit('restore')\n    expect(window.setVibrancy).not.toHaveBeenCalledWith('sidebar')\n    expect(window.setBackgroundColor).toHaveBeenLastCalledWith('#f9fafb')",
+            "none test reattach restore",
+        )
+        _window_step(
+            p, test,
+            "    window.visible = true\n    window.emit('show')\n    expect(window.setBackgroundColor).toHaveBeenLastCalledWith('#00000000')",
+            "    window.visible = true\n    window.emit('show')\n    expect(window.setBackgroundColor).toHaveBeenLastCalledWith('#1b1b1c')",
+            "none test reattach show",
+        )
+    _assert_window_material(p.source, strategy)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, type=pathlib.Path, help="deepseek-harness checkout")
+    parser.add_argument("--window-material", default="upstream", help="window material strategy: upstream (default), follow-window, none")
     args = parser.parse_args()
+    if args.window_material not in WINDOW_MATERIALS:
+        raise SystemExit("unknown --window-material %r; supported: %s" % (args.window_material, ", ".join(WINDOW_MATERIALS)))
     source = args.source.resolve()
     if not (source / "packages/computer-use").is_dir():
         raise SystemExit(f"not a deepseek-harness checkout: {source}")
@@ -487,6 +628,8 @@ def main() -> int:
     cua_macos(patcher)
     cua_animations(patcher)
     app_cast(patcher)
+    if args.window_material != "upstream":
+        desktop_window_material(patcher, args.window_material)
     print(f"source transformations: {patcher.applied} applied, {patcher.already} already present")
     return 0
 

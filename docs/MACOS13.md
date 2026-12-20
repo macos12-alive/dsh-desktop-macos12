@@ -52,6 +52,16 @@
 - `build.mjs`：`-target x86_64-apple-macosx13.0`；
 - `CaptureSession.swift`：`preservesAspectRatio` / `ignoreShadowsSingleWindow` 加 `#available(macOS 14.0, *)`，`SCStreamFrameInfo.screenRect` 加 `#available(macOS 13.1, *)`，`SCContentFilter.pointPixelScale`（macOS 14+）加 `#available` 并用 `NSScreen.backingScaleFactor` 回退。
 
+### 窗口材质（--window-material）
+
+`python3 scripts/macos13/patch_upstream.py --source . --window-material <id>` 在构建期把 DSH 主窗口的 macOS 窗口材质烘焙进 `apps/desktop/src/main.ts`。三个标识符（默认 `upstream`，与 CLI 默认一致）：
+
+- `upstream`：不改源码；上游默认 `vibrancy: 'sidebar'` + `visualEffectState: 'active'`；
+- `follow-window`：`visualEffectState: 'followWindow'`（窗口失焦时材质跟随窗口 active 状态）；
+- `none`：删除 `vibrancy` / `visualEffectState`，窗口背景改为不透明的 `chromeFallbackFill()`；同时改写 `applyBackdrop` 的可见状态分支及注释，并同步 `apps/desktop/tests/main-startup.spec.ts` 的三处断言。
+
+未知标识符在调用任何变换之前以非零退出并列出三个标识符；`--window-material` 不作用于 `build-source-tag.yml`（它不运行 `patch_upstream.py`）。
+
 ## 构建脚本（scripts/macos13）
 
 - `build_pillow_deps.sh`：从源码以 macOS 13.0 编译 zlib、libjpeg-turbo、libpng、libwebp、lcms2、freetype、libtiff（避免 macOS 15 runner 的 Homebrew bottle 带来新的 minOS）；
@@ -59,6 +69,23 @@
 - `build_cua_helper.py`：SwiftPM 构建 `dsh-cua-native`、通过上游 `build.mjs` 构建 `app-cast` companion、调用上游 `build_app.publish` 生成带 `current.json` 的 helper 应用目录；
 - `patch_app.py`：替换 site-packages 四个包、安装 helper、替换 animator、pnpm worker 的 reflink 分支改成 Node POSIX clone 并删除 `reflink-darwin-x64.node`、设置 `LSMinimumSystemVersion=13.5`、ad-hoc 深度重签；
 - `check_minos.py`：独立检查任意目录下 Mach-O 的 minOS。
+
+## GPU 帧成本测量（scripts/macos13/measure_frame_cost.sh）
+
+    scripts/macos13/measure_frame_cost.sh <duration-seconds> <scenario>
+
+先通过进程树定位 DSH 自己的进程：找主进程（命令行以 `DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness` 结尾且没有 `--type=`），再按 ppid 取 `--type=gpu-process` 与 `--type=renderer` 的直接子进程；缺失或不唯一时非零退出并列出候选 pid。不要按 `--type=` 全局匹配——本机同时有 4 个 GPU 进程（Edge、WPS 等）与 14 个 renderer。之后用 `ps -o time`（10 ms 分辨率）记录前后 CPU 时间。
+
+场景（30 秒，窗口在前台可见）：
+
+- **rest**：没有 Session 在运行，鼠标不在窗口上，没有动画；
+- **scroll**：固定 ≥1000 条消息的 Conversation 模板，固定数量的滚轮 tick、固定速率；由 CGEvent 合成滚轮事件驱动（需辅助功能权限与已登录的图形会话，因此是本机测量，不在 CI 跑）——它是 30% 门槛依据的确定性主场景；
+- **stream**：真实流式回复（次要场景，token 速率不可控；记录窗口内到达的字符数作协变量）；
+- **occluded**：scroll 场景下用不透明窗口完全遮挡或切到另一个 Space 的对照 pass。
+
+遮挡只能用不透明窗口或另一个 Space：macOS 13.3–25.x 的 Chromium occlusion 判断只比较窗口 frame，会把透明覆盖当遮挡（Electron PR #52391），得出假近零。occluded 结果不是近零时记为测量有效性失败，而不是当作结果。
+
+输出字段：`scenario`、`main_pid`、`gpu_pid`、`renderer_pid`、`gpu_cpu_seconds`、`renderer_cpu_seconds`、`elapsed_seconds`、`macos_version`、`gpu_model`。
 
 ## 本地验证（0.3.0-rc.2，macOS 13.7.8 x86_64）
 
