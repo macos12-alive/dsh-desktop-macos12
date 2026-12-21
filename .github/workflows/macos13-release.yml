@@ -292,10 +292,29 @@ jobs:
           echo "macOS 13 compatibility checks passed"
 
       - name: Package DMG
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          UPSTREAM_REPO: deepseek-ai/deepseek-harness
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          rm -rf dist/stage
           mkdir -p dist/stage
           ditto "patched/DeepSeek Harness.app" "dist/stage/DeepSeek Harness.app"
+          ln -s /Applications dist/stage/Applications
+          NOTES="$(gh api "repos/$UPSTREAM_REPO/releases/tags/$TAG" --jq .body)"
+          if [ -z "$NOTES" ]; then echo "no upstream release notes for $TAG" >&2; exit 2; fi
+          README="dist/stage/README-$VERSION.md"
+          {
+            printf '# DeepSeek Harness %s (macOS 13.5+, x64)\n\n' "$VERSION"
+            printf 'Install: drag DeepSeek Harness.app onto the Applications folder.\n\n'
+            printf '## 更新内容 / What changed (from upstream release notes)\n\n'
+            printf '%s\n\n' "$NOTES"
+            printf 'Upstream: https://github.com/%s/releases/tag/%s\n' "$UPSTREAM_REPO" "$TAG"
+          } > "$README"
+          test -L dist/stage/Applications
+          test -f "$README"
           hdiutil create -volname "DeepSeek Harness" -srcfolder dist/stage -ov -format UDZO \
             "dist/${{ needs.prepare.outputs.asset }}" >/dev/null
           shasum -a 256 "dist/${{ needs.prepare.outputs.asset }}" | tee dist/SHA256SUMS.txt

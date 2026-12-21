@@ -2,6 +2,16 @@
 
 目标：在 Intel (x86_64) 上让 DeepSeek Harness Desktop 运行于 **macOS 13.5+**（上游 Node.js 24.22.3 官方二进制最低 13.5；CUA helper、animator 与重建的 Python 扩展均为 macOS 13.0）。
 
+
+## DMG 内容与安装
+
+macOS 13 release 的 DMG 内（`dist/stage`）：
+
+- `DeepSeek Harness.app`；
+- `Applications` 符号链接 → `/Applications`：把 app 拖到 Applications 完成安装；
+- `README-<version>.md`（如 `README-0.3.0-rc.4.md`）：安装说明 + 从 upstream 的 GitHub Release notes 取的更新内容（`gh api repos/deepseek-ai/deepseek-harness/releases/tags/<tag> --jq .body`），并带 upstream release 链接。
+
+由 `macos13-release.yml` 的 `Package DMG` step 生成；release notes 为空时该 step 非零退出，不发布没有更新内容的 DMG。
 ## 原版为什么不能在 macOS 13 上完整工作
 
 `scripts/repack/verify.sh --target 13` 在 0.3.0-rc.2 官方包上报告 99 个 required 二进制高于 13.0：
