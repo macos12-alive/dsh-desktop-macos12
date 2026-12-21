@@ -18,6 +18,11 @@ on:
         required: false
         type: string
         default: ''
+      renderer_gc_worker_cap:
+        description: 'V8 concurrent-marking worker cap for the desktop renderer (positive integer); empty uses the patch_upstream.py default (unset)'
+        required: false
+        type: string
+        default: ''
   workflow_call:
     inputs:
       tag:
@@ -29,6 +34,10 @@ on:
         required: false
         default: false
       window_material:
+        type: string
+        required: false
+        default: ''
+      renderer_gc_worker_cap:
         type: string
         required: false
         default: ''
@@ -109,10 +118,14 @@ jobs:
         working-directory: source
         env:
           WINDOW_MATERIAL: ${{ inputs.window_material }}
+          RENDERER_GC_WORKER_CAP: ${{ inputs.renderer_gc_worker_cap }}
         run: |
           args=(--source .)
           if [ -n "${WINDOW_MATERIAL:-}" ]; then
             args+=(--window-material "$WINDOW_MATERIAL")
+          fi
+          if [ -n "${RENDERER_GC_WORKER_CAP:-}" ]; then
+            args+=(--renderer-gc-worker-cap "$RENDERER_GC_WORKER_CAP")
           fi
           python3 ../scripts/macos13/patch_upstream.py "${args[@]}"
 

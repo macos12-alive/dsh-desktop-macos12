@@ -62,6 +62,14 @@
 
 未知标识符在调用任何变换之前以非零退出并列出三个标识符；`--window-material` 不作用于 `build-source-tag.yml`（它不运行 `patch_upstream.py`）。
 
+### 渲染器 V8 并发标记 worker 上限（--renderer-gc-worker-cap）
+
+`python3 scripts/macos13/patch_upstream.py --source . --renderer-gc-worker-cap <N>` 在构建期给 DSH 桌面 renderer 的 V8 设置并发标记 worker 上限（V8 的 `--concurrent-marking-max-worker-num`，本机 `--v8-options` 默认 7）。N 为正整数；**未设（默认）不插入任何 V8 flag，行为与 upstream 相同**。设置后在 `apps/desktop/src/main.ts` 的 `const ownsDesktopInstance = …` 之前插入一行 `app.commandLine.appendSwitch('js-flags', '--concurrent-marking-max-worker-num=N')`（在 app ready 之前生效）。
+
+例：`python3 scripts/macos13/patch_upstream.py --source . --renderer-gc-worker-cap 2`
+
+非正整数会在任何变换之前以非零退出并列出接受范围；与 `--window-material` 可叠加。该选项只作用于 macOS 13 构建链路（`build-source-tag.yml` 不运行 `patch_upstream.py`）。
+
 ## 构建脚本（scripts/macos13）
 
 - `build_pillow_deps.sh`：从源码以 macOS 13.0 编译 zlib、libjpeg-turbo、libpng、libwebp、lcms2、freetype、libtiff（避免 macOS 15 runner 的 Homebrew bottle 带来新的 minOS）；

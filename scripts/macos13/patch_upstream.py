@@ -613,11 +613,67 @@ def desktop_window_material(p: Patcher, strategy: str) -> None:
     _assert_window_material(p.source, strategy)
 
 
+RENDERER_GC_WORKER_CAP_ANCHOR = (
+    "const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })\n"
+)
+
+
+def _parse_renderer_gc_worker_cap(raw: str) -> int:
+    """Parse --renderer-gc-worker-cap: a strictly positive decimal integer."""
+    try:
+        value = int(raw, 10)
+    except ValueError:
+        raise SystemExit(
+            "invalid --renderer-gc-worker-cap %r; accepted: a positive integer (e.g. 2)" % raw
+        )
+    if value < 1:
+        raise SystemExit(
+            "invalid --renderer-gc-worker-cap %r; accepted: a positive integer (e.g. 2)" % raw
+        )
+    return value
+
+
+def desktop_renderer_gc_worker_cap(p: Patcher, cap: int) -> None:
+    """Bake a V8 concurrent-marking worker cap into apps/desktop/src/main.ts (build-time).
+
+    Uses a transformed-only sentinel (`// renderer-gc-worker-cap=<n>`): Patcher.replace's
+    `old in text` branch would match a prepended block's trailing anchor again on a
+    second run (the anchor stays a substring), so idempotence is checked by the sentinel.
+    """
+    rel = "apps/desktop/src/main.ts"
+    path = p.source / rel
+    text = path.read_text()
+    sentinel = "// renderer-gc-worker-cap=%d" % cap
+    if "renderer-gc-worker-cap=" in text:
+        if sentinel in text:
+            p.already += 1
+            print(f"already patched {rel}: renderer gc worker cap={cap}")
+            return
+        raise SystemExit(
+            "apps/desktop/src/main.ts already carries another renderer-gc-worker-cap marker; "
+            "use a clean checkout for a different cap"
+        )
+    if text.count(RENDERER_GC_WORKER_CAP_ANCHOR) != 1:
+        raise SystemExit(
+            "anchor for renderer-gc-worker-cap not found exactly once in %s; upstream changed this code" % rel
+        )
+    injected = (
+        sentinel + ": V8 concurrent-marking worker cap (dsh-desktop-renderer-gc-cost)\n"
+        + "app.commandLine.appendSwitch('js-flags', '--concurrent-marking-max-worker-num=%d')\n\n" % cap
+    )
+    path.write_text(text.replace(RENDERER_GC_WORKER_CAP_ANCHOR, injected + RENDERER_GC_WORKER_CAP_ANCHOR, 1))
+    p.applied += 1
+    print(f"patched {rel}: renderer gc worker cap={cap}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, type=pathlib.Path, help="deepseek-harness checkout")
+    parser.add_argument("--renderer-gc-worker-cap", default=None, metavar="N", help="V8 concurrent-marking worker cap for the desktop renderer (positive integer); unset keeps upstream")
     parser.add_argument("--window-material", default="upstream", help="window material strategy: upstream (default), follow-window, none")
     args = parser.parse_args()
+    if args.renderer_gc_worker_cap is not None:
+        args.renderer_gc_worker_cap = _parse_renderer_gc_worker_cap(args.renderer_gc_worker_cap)
     if args.window_material not in WINDOW_MATERIALS:
         raise SystemExit("unknown --window-material %r; supported: %s" % (args.window_material, ", ".join(WINDOW_MATERIALS)))
     source = args.source.resolve()
@@ -630,6 +686,8 @@ def main() -> int:
     app_cast(patcher)
     if args.window_material != "upstream":
         desktop_window_material(patcher, args.window_material)
+    if args.renderer_gc_worker_cap is not None:
+        desktop_renderer_gc_worker_cap(patcher, args.renderer_gc_worker_cap)
     print(f"source transformations: {patcher.applied} applied, {patcher.already} already present")
     return 0
 
