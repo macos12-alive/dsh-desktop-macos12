@@ -107,6 +107,21 @@ macOS 13 release 的 DMG 内（`dist/stage`）：
 
 输出字段：`scenario`、`main_pid`、`gpu_pid`、`renderer_pid`、`gpu_cpu_seconds`、`renderer_cpu_seconds`、`elapsed_seconds`、`macos_version`、`gpu_model`。
 
+## 渲染器 GC worker cap A/B 测量（`--renderer-gc-worker-cap`，2026-12-21）
+
+- 机器指纹：MacBookPro13,2 / Intel(R) Core(TM) i5-6267U CPU @ 2.90GHz / x86_64 / Intel Iris Graphics 550 / macOS 13.7.8。
+- 构建：同 tag `dsh-v0.3.0-rc.4`、head `345fb09`；baseline dmg sha256 `9882eb07…`（无 selector），candidate dmg sha256 `94116df9…`（`renderer_gc_worker_cap=2`）。candidate renderer 命令行有 `--js-flags=--concurrent-marking-max-worker-num=2`，baseline 无；candidate `lib/main.js` 的 appendSwitch 行 1 次、baseline 0 次。
+- 工作负载：600 字 prompt 的 `stream`，`measure_frame_cost.sh 30 stream` 各 3 次；`rest` 各 1 次。
+
+| 指标 | baseline | candidate | 结论 |
+|---|---|---|---|
+| renderer_cpu_seconds（stream） | 5.56 / 4.25 / 3.88，中位 **4.25**，range 3.88–5.56 | 7.52 / 5.87 / 3.43，中位 **5.87**，range 3.43–7.52 | candidate 中位 **+38.1%** → no-regression FAIL |
+| rest renderer_cpu_seconds | 0.44 | 0.89 | — |
+| xctrace concurrent-marking worker self ms | 25 / 83（2 个 valid，range 25–83） | 30 / 34 / 67，中位 **34**（range 30–67） | 54→34 = −37%，但 range 重叠、baseline 仅 2 个 valid → 不得当降幅（instability） |
+
+- xctrace：5s Time Profiler，`ThreadPoolForegroundWorker` 的 `ConcurrentMarking*`/`MarkingVisitor*` self 毫秒（Breakpad 符号化，`ConcurrentMarking::RunMajor` 等行可见）；Sweeper 仅作诊断，不进 30% 判据。baseline 11 次尝试仅 2 次见 marking（其余 marking=0 → measurement-validity failure）；candidate valid 3 次（cxc1 34 / cxc4 30 / cxc5 67），cxc2/cxc3 marking=0 invalid。
+- char count 协变量：baseline 632 / 561 / 574，candidate 8502 / 610 / 388 → 差异大、未达 ≤10%，测量不稳；candidate 的另外 3 次（原 #3/#4/#5）因 assistant 在 30s 窗口之后才 finalize 记 validity failure，未用。
+- **判定：not offered**。30% 门槛（xctrace concurrent-marking worker self time 降幅 ≥30% 且 total renderer CPU 不增）未通过：主指标噪声重叠不能算降幅；次要指标 candidate 中位 5.87 > baseline 4.25（+38.1%）直接违反 no-regression。`--renderer-gc-worker-cap` 仅保留为显式 build option；shipped default 仍为 upstream。
 ## 本地验证（0.3.0-rc.2，macOS 13.7.8 x86_64）
 
 - CUA helper（`dsh-cua-native`、`dsh-app-cast-helper`）minOS 13.0，`codesign --verify --deep --strict` 通过；`dsh-cua-native --serve --runtime-key ... --startup-timeout-ms 2000` 正常输出 `ready` 并退出 0；
