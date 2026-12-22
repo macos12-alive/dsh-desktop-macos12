@@ -88,3 +88,15 @@ python3 scripts/electron-repack/electron_repack.py run '/Applications/DeepSeek H
 - 当前 `/tmp/dsh-macos12-spike` 的 Contents/Resources **没有 app-update.yml**（macOS13 build 也没有）→
   update-coordinator 的 enabled() 需 existsSync 该文件才 true：updater stays disabled，macOS12 output 不得添加 update feed。
 - 未完成：group 2 的真 rebuild（Python 88、Node 24.22.3、CUA helper/animator、link-entry）与 verify --target 12。
+
+## GitHub Actions 实测（2026-12-22, run 50988128373, publish=false）
+
+- **2.1 Python 88 .so → 12.0：通过**（Build macOS 12 Python wheels 成功，已 cache）。
+  numpy 2.3.5 (19 Mach-O, max minOS 12.0.0), pandas 3.0.1 (45, 12.0.0), Pillow 12.3.0 (16, 12.0.0),
+  lxml 6.1.3 (7, 12.0.0)；脚本自带的 minOS≤12 断言全部通过。
+- **2.3 CUA helper → 12.0：失败**。Swift 6.2.1 在 .macOS(.v12) 下报 552 个 availability 错误：
+  ContinuousClock / Duration / Task.sleep(for:) 等是 macOS 13+ API，遍布 CuaNative 17 个文件
+  （AXAccess、WindowShow、RequestScheduler、AXHover、ClipboardPaste、Runtime 等）。
+  另有 SCStreamConfiguration / SCShareableContent / SCContentFilter 是 macOS 12.3+，需要 availability guard。
+  因此 helper/animator/app-cast 尚未有 12.0 产物；它们当前属于 verify 的 optional 类别。
+- 后续：Node 24.22.3 与 link-entry 仍未重编（2.2/2.4），`verify.sh --target 12.0` 尚未到。

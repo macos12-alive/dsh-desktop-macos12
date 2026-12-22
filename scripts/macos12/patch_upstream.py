@@ -20,6 +20,19 @@ class Patcher:
         self.applied = 0
         self.already = 0
 
+    def install(self, rel: str, content: str, label: str) -> None:
+        """Write a new source file (idempotently) into the upstream checkout."""
+        path = self.source / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        current = path.read_text() if path.is_file() else None
+        if current == content:
+            self.already += 1
+            print(f"already installed {rel}: {label}")
+            return
+        path.write_text(content)
+        self.applied += 1
+        print(f"installed {rel}: {label}")
+
     def replace(self, rel: str, old: str, new: str, label: str) -> None:
         path = self.source / rel
         if not path.is_file():
@@ -321,6 +334,64 @@ def cua_macos(p: Patcher) -> None:
 """
     )
     p.replace(wc, old_shot, new_shot, "screenshot fallback")
+
+
+def cua_macos_12_availability(p: Patcher) -> None:
+    """macOS 12.0 deployment-target fixes that the macOS 13 build does not need.
+
+    - Swift's ContinuousClock / Duration / Task.sleep(for:) are @available(macOS 13); the
+      upstream Computer Use helper uses them across 17 files. A module-local ClockCompat.swift
+      shadows those stdlib names (backed by mach_absolute_time) so the call sites compile
+      unchanged instead of rewriting ~150 deadline sites.
+    - ScreenCaptureKit's SCShareableContent / SCContentFilter / SCStreamConfiguration are
+      @available(macOS 12.3). The ScreenCaptureKit branch now sits behind
+      #available(macOS 12.3, *); macOS 12.0-12.2 take the CGWindowListCreateImage fallback.
+    """
+    base = "packages/computer-use/cua-macos/native"
+    compat = pathlib.Path(__file__).resolve().parent / "compat" / "ClockCompat.swift"
+    p.install(f"{base}/Sources/CuaNative/ClockCompat.swift", compat.read_text(), "Clock/Duration shim")
+    p.install(
+        "packages/computer-use/cua-animations/native/macos/ClockCompat.swift",
+        compat.read_text(),
+        "Clock/Duration shim (animator)",
+    )
+    # MainActor.assumeIsolated is macOS 14+. main() is already @MainActor and the closure is
+    # dispatched to the main queue, so in Swift 5 mode it inherits main-actor isolation directly.
+    p.replace(
+        "packages/computer-use/cua-animations/native/macos/Animator.swift",
+        "                DispatchQueue.main.async { MainActor.assumeIsolated { animator.accept(line) } }\n",
+        "                DispatchQueue.main.async { animator.accept(line) }\n",
+        "drop MainActor.assumeIsolated (macOS 12)",
+    )
+
+    wc = f"{base}/Sources/CuaNative/WindowCapture.swift"
+    p.replace(
+        wc,
+        r"""        trace?.mark("shareable-content.begin")
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, error in
+""",
+        r"""        guard #available(macOS 12.3, *) else {
+            // macOS 12.0-12.2 have no ScreenCaptureKit; take the same legacy one-shot path.
+            guard let image = CGWindowListCreateImage(CGRect.null, .optionIncludingWindow, CGWindowID(target.window.windowID), [.boundsIgnoreFraming, .bestResolution]) else {
+                finish(.failure(Self.captureFailure(nil))); return
+            }
+            trace?.mark("capture-image.end")
+            if isCancelled() { finish(.failure(Self.cancelled())); return }
+            do {
+                try cancellation.check()
+                let png = try autoreleasepool { try Self.encode(image) }
+                if isCancelled() { finish(.failure(Self.cancelled())); return }
+                try cancellation.check()
+                finish(.success(png))
+            } catch let error as NativeFailure { finish(.failure(error)) }
+            catch { finish(.failure(Self.captureFailure(error))) }
+            return
+        }
+        trace?.mark("shareable-content.begin")
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, error in
+""",
+        "ScreenCaptureKit 12.3 availability",
+    )
 
 
 def cua_animations(p: Patcher) -> None:
@@ -682,6 +753,7 @@ def main() -> int:
 
     patcher = Patcher(source)
     cua_macos(patcher)
+    cua_macos_12_availability(patcher)
     cua_animations(patcher)
     app_cast(patcher)
     if args.window_material != "upstream":
