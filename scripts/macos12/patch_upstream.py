@@ -363,6 +363,43 @@ def cua_macos_12_availability(p: Patcher) -> None:
         "                DispatchQueue.main.async { animator.accept(line) }\n",
         "drop MainActor.assumeIsolated (macOS 12)",
     )
+    # app-cast: ScreenCaptureKit types (SCWindow / SCShareableContent / SCContentFilter) are
+    # macOS 12.3+. Mark the types that hold them and refuse at runtime on 12.0-12.2 with a
+    # proper helper failure instead of a dyld missing-symbol crash.
+    cast = "packages/computer-use/app-cast/native/macos"
+    p.replace(f"{cast}/Window.swift", "struct SelectedWindow {\n", "@available(macOS 12.3, *)\nstruct SelectedWindow {\n", "SelectedWindow 12.3 availability")
+    p.replace(f"{cast}/Window.swift", "func resolveWindow(_ windowId: String) async throws -> SelectedWindow {\n", "@available(macOS 12.3, *)\nfunc resolveWindow(_ windowId: String) async throws -> SelectedWindow {\n", "resolveWindow 12.3 availability")
+    p.replace(f"{cast}/CaptureSession.swift", "final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {\n", "@available(macOS 12.3, *)\nfinal class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {\n", "CaptureSession 12.3 availability")
+    p.replace(
+        f"{cast}/Main.swift",
+        r"""        job.task = Task {
+            do {
+                try job.cancellation.check()
+                let selected = try await resolveWindow(windowId)
+""",
+        r"""        job.task = Task {
+            do {
+                try job.cancellation.check()
+                guard #available(macOS 12.3, *) else {
+                    throw HelperFailure(code: "unsupported-macos", message: "App casting requires macOS 12.3 or newer; ScreenCaptureKit is unavailable on this system.")
+                }
+                let selected = try await resolveWindow(windowId)
+""",
+        "app-cast start runtime 12.3 guard",
+    )
+    p.replace(
+        f"{cast}/Main.swift",
+        r"""                case "resolveWindow":
+                    guard let raw = request.windowId, let id = UInt32(raw),
+""",
+        r"""                case "resolveWindow":
+                    guard #available(macOS 12.3, *) else {
+                        throw HelperFailure(code: "unsupported-macos", message: "Window lookup requires macOS 12.3 or newer; ScreenCaptureKit is unavailable on this system.")
+                    }
+                    guard let raw = request.windowId, let id = UInt32(raw),
+""",
+        "app-cast resolveWindow runtime 12.3 guard",
+    )
 
     wc = f"{base}/Sources/CuaNative/WindowCapture.swift"
     p.replace(
