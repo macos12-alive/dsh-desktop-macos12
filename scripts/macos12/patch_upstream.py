@@ -399,13 +399,13 @@ def cua_macos_12_availability(p: Patcher) -> None:
     p.replace(
         f"{cast}/Main.swift",
         "                if let session = job.session { await session.stop() }\n",
-        "                if let session = job.session as? CaptureSession { await session.stop() }\n",
+        "                if #available(macOS 12.3, *), let session = job.session as? CaptureSession { await session.stop() }\n",
         "session stop cast A (macOS 12)",
     )
     p.replace(
         f"{cast}/Main.swift",
         "        if let session = job.session { await session.stop() }\n",
-        "        if let session = job.session as? CaptureSession { await session.stop() }\n",
+        "        if #available(macOS 12.3, *), let session = job.session as? CaptureSession { await session.stop() }\n",
         "session stop cast B (macOS 12)",
     )
     # SCStreamConfiguration.capturesAudio is 13.0+ (false is the default, so only set it where it exists).
