@@ -370,6 +370,36 @@ def cua_macos_12_availability(p: Patcher) -> None:
     p.replace(f"{cast}/Window.swift", "struct SelectedWindow {\n", "@available(macOS 12.3, *)\nstruct SelectedWindow {\n", "SelectedWindow 12.3 availability")
     p.replace(f"{cast}/Window.swift", "func resolveWindow(_ windowId: String) async throws -> SelectedWindow {\n", "@available(macOS 12.3, *)\nfunc resolveWindow(_ windowId: String) async throws -> SelectedWindow {\n", "resolveWindow 12.3 availability")
     p.replace(f"{cast}/CaptureSession.swift", "final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {\n", "@available(macOS 12.3, *)\nfinal class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {\n", "CaptureSession 12.3 availability")
+    # SCStreamErrorDomain (an NSString constant) is 12.3+; read it only where it exists and fall
+    # back to its literal domain name, which is what the SDK constant evaluates to.
+    p.replace(
+        f"{cast}/Protocol.swift",
+        "func captureFailure(_ error: Error) -> Error {\n"
+        "    let nsError = error as NSError\n"
+        "    if nsError.domain == SCStreamErrorDomain && nsError.code == -3801 {\n",
+        "/// ScreenCaptureKit's error domain name; the SDK constant itself is only available on macOS 12.3+.\n"
+        "let streamErrorDomain: String = {\n"
+        "    if #available(macOS 12.3, *) { return SCStreamErrorDomain }\n"
+        "    return \"SCStreamErrorDomain\"\n"
+        "}()\n\n"
+        "func captureFailure(_ error: Error) -> Error {\n"
+        "    let nsError = error as NSError\n"
+        "    if nsError.domain == streamErrorDomain && nsError.code == -3801 {\n",
+        "captureFailure error domain (macOS 12)",
+    )
+    p.replace(
+        f"{cast}/CaptureSession.swift",
+        "nsError.domain == SCStreamErrorDomain &&",
+        "nsError.domain == streamErrorDomain &&",
+        "CaptureSession error domain (macOS 12)",
+    )
+    # SCStreamConfiguration.capturesAudio is 13.0+ (false is the default, so only set it where it exists).
+    p.replace(
+        f"{cast}/CaptureSession.swift",
+        "        configuration.capturesAudio = false\n        return configuration\n",
+        "        if #available(macOS 13.0, *) { configuration.capturesAudio = false }\n        return configuration\n",
+        "capturesAudio availability (macOS 12)",
+    )
     p.replace(
         f"{cast}/Main.swift",
         r"""        job.task = Task {
@@ -632,6 +662,17 @@ def _assert_window_material(source: pathlib.Path, strategy: str) -> None:
             raise SystemExit("window material assertion: none still has visualEffectState")
 
 
+def cua_macos_12_after_app_cast(p: Patcher) -> None:
+    """Runs after app_cast(): the macOS 13 transform rewrote updateWindowSize with a 12.1 guard,
+    but SCStreamFrameInfo.screenRect is really 13.1+, so tighten that guard for macOS 12."""
+    p.replace(
+        "packages/computer-use/app-cast/native/macos/CaptureSession.swift",
+        "        if #available(macOS 12.1, *) {\n            if let rectValue = info[.screenRect] as? [String: Any] {\n",
+        "        if #available(macOS 13.1, *) {\n            if let rectValue = info[.screenRect] as? [String: Any] {\n",
+        "screenRect availability (macOS 12)",
+    )
+
+
 def desktop_window_material(p: Patcher, strategy: str) -> None:
     """Bake the macOS window material strategy into apps/desktop/src/main.ts (build-time).
 
@@ -793,6 +834,7 @@ def main() -> int:
     cua_macos_12_availability(patcher)
     cua_animations(patcher)
     app_cast(patcher)
+    cua_macos_12_after_app_cast(patcher)
     if args.window_material != "upstream":
         desktop_window_material(patcher, args.window_material)
     if args.renderer_gc_worker_cap is not None:
