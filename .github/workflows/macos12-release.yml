@@ -1,0 +1,363 @@
+name: Build DSH Desktop for macOS 12.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream tag (e.g. dsh-v0.3.0-rc.2); defaults to upstream.lock.json latest_tag'
+        required: false
+        type: string
+        default: ''
+      force:
+        description: 'Rebuild even if the macOS 12 release already exists'
+        required: false
+        type: boolean
+        default: false
+      window_material:
+        description: 'Window material strategy for the workspace window; empty uses the patch_upstream.py default (upstream); one of upstream, follow-window, none'
+        required: false
+        type: string
+        default: ''
+      renderer_gc_worker_cap:
+        description: 'V8 concurrent-marking worker cap for the desktop renderer (positive integer); empty uses the patch_upstream.py default (unset)'
+        required: false
+        type: string
+        default: ''
+      publish:
+        description: 'Publish the dsh-v<version>-macos12 GitHub Release; otherwise only build + verify and upload a workflow artifact'
+        required: false
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+        default: ''
+      force:
+        type: boolean
+        required: false
+        default: false
+      window_material:
+        type: string
+        required: false
+        default: ''
+      renderer_gc_worker_cap:
+        type: string
+        required: false
+        default: ''
+      publish:
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: macos12-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      asset: ${{ steps.meta.outputs.asset }}
+      skip: ${{ steps.meta.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve upstream tag and existing release
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_INPUT: ${{ inputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          TAG="${TAG_INPUT:-}"
+          if [ -z "$TAG" ]; then
+            TAG=$(python3 -c "import json; print(json.load(open('upstream.lock.json'))['latest_tag'])")
+          fi
+          case "$TAG" in
+            dsh-v*) ;;
+            *) echo "unsupported upstream tag: $TAG" >&2; exit 2 ;;
+          esac
+          VERSION="${TAG#dsh-v}"
+          RELEASE_TAG="dsh-v${VERSION}-macos12"
+          ASSET="DSH-${VERSION}-macos12-x64.dmg"
+          SKIP=false
+          if [ "$FORCE" != "true" ] && gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            SKIP=true
+            echo "Release $RELEASE_TAG already exists; skipping (use force=true to rebuild)."
+          fi
+          {
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "release_tag=$RELEASE_TAG"
+            echo "asset=$ASSET"
+            echo "skip=$SKIP"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: macos-15-intel
+    timeout-minutes: 360
+    env:
+      DSH_DESKTOP_TARGET_PLATFORM: darwin
+      DSH_DESKTOP_TARGET_ARCH: x64
+      DSH_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Checkout release tooling
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream source
+        uses: actions/checkout@v4
+        with:
+          repository: deepseek-ai/deepseek-harness
+          ref: ${{ needs.prepare.outputs.tag }}
+          path: source
+          persist-credentials: false
+
+      - name: Apply macOS 12 source transformations
+        working-directory: source
+        env:
+          WINDOW_MATERIAL: ${{ inputs.window_material }}
+          RENDERER_GC_WORKER_CAP: ${{ inputs.renderer_gc_worker_cap }}
+        run: |
+          args=(--source .)
+          if [ -n "${WINDOW_MATERIAL:-}" ]; then
+            args+=(--window-material "$WINDOW_MATERIAL")
+          fi
+          if [ -n "${RENDERER_GC_WORKER_CAP:-}" ]; then
+            args+=(--renderer-gc-worker-cap "$RENDERER_GC_WORKER_CAP")
+          fi
+          python3 ../scripts/macos12/patch_upstream.py "${args[@]}"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.23.0'
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install wheel build tooling
+        run: |
+          python3 -m pip install --upgrade pip delocate
+          brew list cmake >/dev/null 2>&1 || brew install cmake
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+
+      - name: Ensure Swift 6.2.1 toolchain
+        run: |
+          set -euo pipefail
+          version=$(xcrun swift --version 2>&1 || true)
+          echo "$version"
+          if ! echo "$version" | grep -qE 'Swift version 6\.2'; then
+            curl -fL --retry 3 --retry-delay 2 -o "$RUNNER_TEMP/swift-6.2.1.pkg" \
+              https://download.swift.org/swift-6.2.1-release/xcode/swift-6.2.1-RELEASE/swift-6.2.1-RELEASE-osx.pkg
+            sudo installer -pkg "$RUNNER_TEMP/swift-6.2.1.pkg" -target /
+            echo "TOOLCHAINS=org.swift.621202511021a" >> "$GITHUB_ENV"
+            xcrun swift --version
+          fi
+
+      - name: Install upstream dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve macOS 12 Python wheel cache key
+        id: wheel-key
+        run: |
+          key=macos12-wheels-$(shasum -a 256 scripts/macos12/build_pillow_deps.sh scripts/macos12/build_python_wheels.py source/scripts/primary-runtime/lock.json | shasum -a 256 | cut -d' ' -f1)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore macOS 12 Python wheels cache
+        id: wheel-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/pillow-deps
+            ${{ runner.temp }}/macos12-wheels
+          key: ${{ steps.wheel-key.outputs.key }}
+          restore-keys: |
+            macos12-wheels-
+
+      - name: Build macOS 12 Pillow dependencies
+        if: steps.wheel-cache.outputs.cache-hit != 'true'
+        run: ./scripts/macos12/build_pillow_deps.sh "$RUNNER_TEMP/pillow-deps"
+
+      - name: Build macOS 12 Python wheels
+        if: steps.wheel-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          python3 scripts/macos12/build_python_wheels.py \
+            --lock source/scripts/primary-runtime/lock.json \
+            --out "$RUNNER_TEMP/macos12-wheels" \
+            --pillow-deps "$RUNNER_TEMP/pillow-deps"
+
+      - name: Save macOS 12 Python wheels cache
+        if: always() && steps.wheel-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/pillow-deps
+            ${{ runner.temp }}/macos12-wheels
+          key: ${{ steps.wheel-key.outputs.key }}
+
+      - name: Resolve macOS 12 Computer Use helper cache key
+        id: helper-key
+        run: |
+          key="macos12-helper-${{ needs.prepare.outputs.tag }}-$(shasum -a 256 scripts/macos12/patch_upstream.py scripts/macos12/build_cua_helper.py | shasum -a 256 | cut -d' ' -f1)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore macOS 12 Computer Use helper cache
+        id: helper-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/dsh-cua-helper
+          key: ${{ steps.helper-key.outputs.key }}
+
+      - name: Build macOS 12 Computer Use helper
+        if: steps.helper-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          python3 scripts/macos12/build_cua_helper.py \
+            --upstream source \
+            --out "$RUNNER_TEMP/dsh-cua-helper/darwin-x64" \
+            --scratch "$RUNNER_TEMP/dsh-cua-swift"
+
+      - name: Save macOS 12 Computer Use helper cache
+        if: always() && steps.helper-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/dsh-cua-helper
+          key: ${{ steps.helper-key.outputs.key }}
+
+      - name: Build unsigned x64 desktop
+        id: desktop
+        continue-on-error: true
+        working-directory: source
+        run: pnpm run package:desktop:mac:x64:unsigned
+
+      - name: Collect built DMG and prepare application
+        run: |
+          set -euo pipefail
+          DMG=$(find source -type f -name '*.dmg' | head -1)
+          if [ -z "$DMG" ]; then
+            echo "no DMG produced" >&2
+            exit 2
+          fi
+          echo "built DMG: $DMG"
+          MNT="$RUNNER_TEMP/dsh-dmg"
+          mkdir -p "$MNT" patched
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" >/dev/null
+          APP=$(find "$MNT" -maxdepth 2 -name 'DeepSeek Harness.app' -type d -print -quit)
+          if [ -z "$APP" ]; then
+            hdiutil detach "$MNT" -force >/dev/null 2>&1 || true
+            echo "no DeepSeek Harness.app in DMG" >&2
+            exit 2
+          fi
+          ditto "$APP" "patched/DeepSeek Harness.app"
+          hdiutil detach "$MNT" >/dev/null
+          ANIM="patched/DeepSeek Harness.app/Contents/Resources/app.asar.unpacked/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/darwin-x64"
+          mkdir -p "$RUNNER_TEMP/macos12-animator"
+          if [ -f "$ANIM/dsh-cua-animator" ]; then
+            cp "$ANIM/dsh-cua-animator" "$ANIM/dsh-cua-animator.json" "$ANIM/WindowBorder.metal" "$RUNNER_TEMP/macos12-animator/"
+          fi
+          rm -rf "$RUNNER_TEMP/dsh-dmg"
+
+      - name: Apply macOS 12 application patches
+        run: |
+          set -euo pipefail
+          EXTRA=()
+          if [ -f "$RUNNER_TEMP/macos12-animator/dsh-cua-animator" ]; then
+            EXTRA=(--animator-dir "$RUNNER_TEMP/macos12-animator")
+          fi
+          python3 scripts/macos12/patch_app.py \
+            --app "patched/DeepSeek Harness.app" \
+            --helper-bin "$RUNNER_TEMP/dsh-cua-helper/darwin-x64" \
+            --wheels "$RUNNER_TEMP/macos12-wheels" \
+            --minimum-macos 12.0 \
+            "${EXTRA[@]}"
+
+      - name: Verify macOS 12 compatibility
+        run: |
+          set -euo pipefail
+          ./scripts/repack/verify.sh "patched/DeepSeek Harness.app" --target 12.0 | tee "$RUNNER_TEMP/verify.txt"
+          grep -q "^OK: required binaries and plist within target" "$RUNNER_TEMP/verify.txt"
+          python3 scripts/macos12/check_minos.py "$RUNNER_TEMP/dsh-cua-helper/darwin-x64" --target 12.0
+          if [ -d "$RUNNER_TEMP/macos12-animator" ]; then
+            python3 scripts/macos12/check_minos.py "$RUNNER_TEMP/macos12-animator" --target 12.0
+          fi
+          codesign --verify --deep --strict "patched/DeepSeek Harness.app"
+          echo "macOS 12 compatibility checks passed"
+
+      - name: Package DMG
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          UPSTREAM_REPO: deepseek-ai/deepseek-harness
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -rf dist/stage
+          mkdir -p dist/stage
+          ditto "patched/DeepSeek Harness.app" "dist/stage/DeepSeek Harness.app"
+          ln -s /Applications dist/stage/Applications
+          NOTES="$(gh api "repos/$UPSTREAM_REPO/releases/tags/$TAG" --jq .body)"
+          if [ -z "$NOTES" ]; then echo "no upstream release notes for $TAG" >&2; exit 2; fi
+          README="dist/stage/README-$VERSION.md"
+          {
+            printf '# DeepSeek Harness %s (macOS 12.0+, x64)\n\n' "$VERSION"
+            printf 'Install: drag DeepSeek Harness.app onto the Applications folder.\n\n'
+            printf '## 更新内容 / What changed (from upstream release notes)\n\n'
+            printf '%s\n\n' "$NOTES"
+            printf 'Upstream: https://github.com/%s/releases/tag/%s\n' "$UPSTREAM_REPO" "$TAG"
+          } > "$README"
+          test -L dist/stage/Applications
+          test -f "$README"
+          hdiutil create -volname "DeepSeek Harness" -srcfolder dist/stage -ov -format UDZO \
+            "dist/${{ needs.prepare.outputs.asset }}" >/dev/null
+          shasum -a 256 "dist/${{ needs.prepare.outputs.asset }}" | tee dist/SHA256SUMS.txt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSH-${{ needs.prepare.outputs.version }}-macos12-x64
+          path: |
+            dist/*.dmg
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: inputs.publish == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.release_tag }}
+          name: DeepSeek Harness ${{ needs.prepare.outputs.version }} (macOS 12.0+, x64)
+          body: |
+            DeepSeek Harness desktop ${{ needs.prepare.outputs.version }} for Intel x86_64, rebuilt for **macOS 12.0+**.
+
+            Built from upstream tag `${{ needs.prepare.outputs.tag }}` (unsigned/ad-hoc signed).
+
+            macOS 12 compatibility patches applied:
+            - Computer Use helper (`dsh-cua-native`) rebuilt with a macOS 12.0 deployment target and fallbacks for macOS 14-only APIs (SCScreenshotManager, SCStreamConfiguration options, SCContentFilter contentRect/pointPixelScale, CADisplayLink, custom SerialExecutor removed).
+            - Computer Use animator rebuilt with a macOS 12.0 deployment target (NSView.displayLink replaced by a Timer on macOS 12).
+            - Python packages numpy/pandas/Pillow/lxml rebuilt from source for macOS 12.0 and bundled.
+            - pnpm reflink native addon (minOS 14.2) replaced by Node's built-in POSIX clone path on macOS.
+            - LSMinimumSystemVersion set to 12.0 (upstream Node.js 24.22.3 binaries require macOS 12.0).
+
+            Verification: `scripts/repack/verify.sh --target 12.0` passes for all required binaries. Some optional third-party native addons under `app.asar.unpacked` (sherpa-onnx, ripgrep, node-pty, node-addon-require-builtin) still declare newer minimum versions.
+          files: |
+            dist/*.dmg
+            dist/SHA256SUMS.txt
+          overwrite_files: true
+          generate_release_notes: true

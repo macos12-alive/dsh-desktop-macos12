@@ -134,4 +134,4 @@ macOS 13 release 的 DMG 内（`dist/stage`）：
 - 发布包为 ad-hoc 签名；正式分发需要 Developer ID 签名与 notarization；
 - `app.asar.unpacked` 中仍有可选第三方模块声明 minOS > 13.5（`sherpa-onnx.node` 15.0、`rg` 15.5、`node-pty` 15.5、`spawn-helper` 15.5、`node-addon-require-builtin` 15.0）。它们不影响 `verify.sh` 的 required 门槛，但用到这些可选功能时在 13 上可能失败；
 - 上游后续 tag 若修改了 CUA helper 源码或 Python 包版本，`scripts/macos13/patch_upstream.py` 的锚点或重建脚本可能需要同步更新；workflow 在锚点缺失时会失败，不会发布错误产物；
-- macOS 12 仍不可行。
+- macOS 12 兼容工作是独立变更，见 [docs/MACOS12.md](MACOS12.md)（进行中／未验证，尚未发布）。
