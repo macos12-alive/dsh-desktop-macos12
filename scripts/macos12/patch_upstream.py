@@ -393,6 +393,21 @@ def cua_macos_12_availability(p: Patcher) -> None:
         "nsError.domain == streamErrorDomain &&",
         "CaptureSession error domain (macOS 12)",
     )
+    # CastJob stores an optional CaptureSession; a stored property cannot hold a 12.3+ type
+    # unconditionally, so erase it to AnyObject and cast at the (12.3-guarded) use sites.
+    p.replace(f"{cast}/Main.swift", "    var session: CaptureSession?\n", "    var session: AnyObject?\n", "CastJob.session type erasure (macOS 12)")
+    p.replace(
+        f"{cast}/Main.swift",
+        "                if let session = job.session { await session.stop() }\n",
+        "                if let session = job.session as? CaptureSession { await session.stop() }\n",
+        "session stop cast A (macOS 12)",
+    )
+    p.replace(
+        f"{cast}/Main.swift",
+        "        if let session = job.session { await session.stop() }\n",
+        "        if let session = job.session as? CaptureSession { await session.stop() }\n",
+        "session stop cast B (macOS 12)",
+    )
     # SCStreamConfiguration.capturesAudio is 13.0+ (false is the default, so only set it where it exists).
     p.replace(
         f"{cast}/CaptureSession.swift",
