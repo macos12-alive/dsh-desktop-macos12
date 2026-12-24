@@ -128,3 +128,12 @@ python3 scripts/electron-repack/electron_repack.py run '/Applications/DeepSeek H
   （dsh-cua-animator 构建 57.7s），12/24 两次失败时 animator 构建 110.9s/28.8s，`macos-15-intel` runner 当天明显更慢。
 - 处置：重跑即可；若持续超时，再考虑在 build 步骤前给 runner 预热/或在 workflow 里重试 `package:desktop:mac:x64:unsigned`。
 - 注意：macOS 12 的 `verify --target 12.0` 结论（16 个 required > 12.0：15 个 Electron 44 壳 + node 13.5 + link-entry 13.0）不受此影响。
+
+
+## 2026-12-25：重跑验证 + 重试落地
+
+- 三条 workflow 的 `Build unsigned x64 desktop` 加了一次自动重试并打印 packaging evidence（commit b66e51b）。
+- 重跑结果：`macos13-release`（run 51621451394）与 `build-source-tag`（51621459515）**success**——证实 12/24 的失败是 runner 侧 LibreOffice smoke 超时波动。
+- `macos12-release`（51621468128）：build 过（重试触发 1 次后成功），停在 `Verify --target 12.0`，
+  清单与 rc.4 时**完全一致**：required 115 = 88×12.0（Python ✓）+ 11×10.15 ✓ + **16 个 > 12.0**
+  （15 个 Electron 44 壳 @13.0、node 24.22.3 @13.5、link-entry @13.0）。
