@@ -100,3 +100,31 @@ python3 scripts/electron-repack/electron_repack.py run '/Applications/DeepSeek H
   另有 SCStreamConfiguration / SCShareableContent / SCContentFilter 是 macOS 12.3+，需要 availability guard。
   因此 helper/animator/app-cast 尚未有 12.0 产物；它们当前属于 verify 的 optional 类别。
 - 后续：Node 24.22.3 与 link-entry 仍未重编（2.2/2.4），`verify.sh --target 12.0` 尚未到。
+
+
+## CI 第 6 轮（run 51028525954）：CUA helper 过，verify 给出精确缺口
+
+- **ClockCompat 移植成功**：CUA native + animator + app-cast 三个 Swift target 在 `.macOS(.v12)` 下由 Swift 6.2.1 真编译通过（commit fe82f6b）。
+  路径：module-local `ClockCompat.swift` 遮蔽 stdlib 的 macOS 13 `ContinuousClock/Duration/Task.sleep(for:)`；
+  ScreenCaptureKit（12.3+）在 cua-macos 加 `guard #available(12.3)` 走 CGWindowList 回退，在 app-cast 用 `@available(12.3)` + 运行时 guard；
+  `MainActor.assumeIsolated`、`capturesAudio`、`screenRect`、`SCStreamErrorDomain` 均加 availability 处理。
+- **Build unsigned x64 desktop / Apply macOS 12 application patches 通过**；`LSMinimumSystemVersion = 12.0`。
+- **Verify --target 12.0 失败**，required 115 的分布：88 个 Python .so = **12.0.0 ✓**，11 个 10.15 ✓，
+  **16 个 > 12.0**：
+  - 15 个 Electron 44 壳（13.0）：`Contents/MacOS/DeepSeek Harness`、Electron Framework、libvk_swiftshader/libffmpeg、
+    app_shim_loader、chrome_crashpad_handler、ReactiveObjC、Squirrel+ShipIt、Mantle、4 个 Helper —— 由 electron-repack 换 43.9.1 壳解决（1.4/3.2）。
+  - `runtime/primary-runtime/dependencies/node/bin/node`（**13.5**）与 `runtime/cli/link-entry`（**13.0**）—— 2.2/2.4 仍需重编。
+- optional >12.0：node-pty/rg/sherpa-onnx 15.x（7 个）、11.0.0（8 个）等，不在 required 闸内。
+
+
+## 2026-12-24：三条 workflow 共同的新阻塞（与 macOS 12 改动无关）
+
+- schedule 的 `Track upstream` 把 lock 推进到 `dsh-v0.3.0-rc.5`（6d6c584）再到 `dsh-v0.4.0-alpha.1`（7d0d7c2）。
+- 12/24 `macos13-release`、`build-source-tag`、`macos12-release` 的 build 全部在 `Collect … DMG` 报 `no dmg produced`。
+- 真正的失败在上一步 `Build unsigned x64 desktop`（`continue-on-error: true` 把它吞掉了）：上游 `prepare:dsh` 的
+  `smoke-runtime.ts` 对 docx/xlsx/pptx 做真实 LibreOffice 转换，`xlsx Office operations failed: OfficeKitError: LibreOffice conversion timed out.`
+  （`@deepseek-ai/libreoffice-kit` 内部超时，无 env 开关；smoke 侧 fetch 超时 120s/240s）。
+- 判定：**runner 环境波动**而非代码问题——rc.5 与 alpha.1 的 `smoke-runtime.ts` 完全相同；同一脚本 12/23 rc.5 成功
+  （dsh-cua-animator 构建 57.7s），12/24 两次失败时 animator 构建 110.9s/28.8s，`macos-15-intel` runner 当天明显更慢。
+- 处置：重跑即可；若持续超时，再考虑在 build 步骤前给 runner 预热/或在 workflow 里重试 `package:desktop:mac:x64:unsigned`。
+- 注意：macOS 12 的 `verify --target 12.0` 结论（16 个 required > 12.0：15 个 Electron 44 壳 + node 13.5 + link-entry 13.0）不受此影响。

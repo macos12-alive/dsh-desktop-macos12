@@ -245,7 +245,19 @@ jobs:
         id: desktop
         continue-on-error: true
         working-directory: source
-        run: pnpm run package:desktop:mac:x64:unsigned
+        # The upstream prepare:dsh smoke performs real LibreOffice conversions whose fixed
+        # timeouts are exceeded when the macos-15-intel runner is slow. Retry once before
+        # giving up, and always print the packaging evidence tail so "no dmg produced"
+        # downstream is not the only symptom.
+        run: |
+          set -uo pipefail
+          if ! pnpm run package:desktop:mac:x64:unsigned; then
+            echo "::warning::desktop package failed once; retrying in 60s (likely a runner-side LibreOffice smoke timeout)"
+            latest=$(ls -td apps/desktop/.desktop-build/packaging-runs/* 2>/dev/null | head -1 || true)
+            [ -n "$latest" ] && { echo "--- packaging evidence: $latest"; find "$latest" -type f -name '*.log' -exec tail -n 40 {} + 2>/dev/null || true; }
+            sleep 60
+            pnpm run package:desktop:mac:x64:unsigned
+          fi
 
       - name: Collect built DMG and prepare application
         run: |
