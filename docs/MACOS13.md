@@ -12,6 +12,9 @@ macOS 13 release 的 DMG 内（`dist/stage`）：
 - `README-<version>.md`（如 `README-0.3.0-rc.4.md`）：安装说明 + 从 upstream 的 GitHub Release notes 取的更新内容（`gh api repos/deepseek-ai/deepseek-harness/releases/tags/<tag> --jq .body`），并带 upstream release 链接。
 
 由 `macos13-release.yml` 的 `Package DMG` step 生成；release notes 为空时该 step 非零退出，不发布没有更新内容的 DMG。
+
+GitHub Release 的 description 同样取自 upstream 的 Release notes：`Write release description from upstream release notes` step 用 `gh api repos/deepseek-ai/deepseek-harness/releases/tags/<tag> --jq .body` 取正文，写入 `dist/release-body.md`（前面保留本仓库的 macOS 13 兼容性与验证说明），发布时经 `body_path` 提交，不再启用 GitHub 自动生成本仓库的 changelog。
+
 ## 原版为什么不能在 macOS 13 上完整工作
 
 `scripts/repack/verify.sh --target 13` 在 0.3.0-rc.2 官方包上报告 99 个 required 二进制高于 13.0：

@@ -137,3 +137,11 @@ python3 scripts/electron-repack/electron_repack.py run '/Applications/DeepSeek H
 - `macos12-release`（51621468128）：build 过（重试触发 1 次后成功），停在 `Verify --target 12.0`，
   清单与 rc.4 时**完全一致**：required 115 = 88×12.0（Python ✓）+ 11×10.15 ✓ + **16 个 > 12.0**
   （15 个 Electron 44 壳 @13.0、node 24.22.3 @13.5、link-entry @13.0）。
+
+## 2026-12-27：GitHub Release description 改用上游 notes
+
+- `build-source-tag.yml` / `macos13-release.yml` / `macos12-release.yml` 三处 `Publish GitHub Release` 的
+  description 改为从上游 Release 取更新内容：新增 `Write release description from upstream release notes` step，
+  用 `gh api repos/deepseek-ai/deepseek-harness/releases/tags/<tag> --jq .body` 取上游 Release 正文后写入
+  `dist/release-body.md`（附本仓库的兼容性/构建说明），经 `body_path` 发布；`generate_release_notes` 已移除。
+- 与 DMG 内 `README-<version>.md` 同一来源：release notes 为空时构建失败，不发布。

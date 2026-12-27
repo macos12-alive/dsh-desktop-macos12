@@ -57,6 +57,7 @@ track-upstream.yml (cron / workflow_dispatch)
 ```
 
 - 已有同名 release 且 `force!=true` 时直接跳过；
+- GitHub Release 的 description 从上游对应 tag 的 Release notes 获取（`gh api repos/deepseek-ai/deepseek-harness/releases/tags/<tag> --jq .body`），release notes 为空时不发布；
 - 补丁/源码变换应用或验证失败时 workflow 失败，不发布；
 - `build-source-tag.yml` 的 ZIP 资产从生成的 DMG 中提取 `DeepSeek Harness.app` 后用 `ditto` 打包；早期版本的 `find source -name '*.zip' -size +100M` 曾误把 `.desktop-build/downloads` 里的 Electron runtime zip 当发布资产（rc.2/rc.3 已修正）。
 - 详细设计与本地验证记录见 [MACOS13.md](MACOS13.md)。

@@ -340,26 +340,40 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
+      - name: Write release description from upstream release notes
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          UPSTREAM_REPO: deepseek-ai/deepseek-harness
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          NOTES="$(gh api "repos/$UPSTREAM_REPO/releases/tags/$TAG" --jq .body)"
+          if [ -z "$NOTES" ]; then echo "no upstream release notes for $TAG" >&2; exit 2; fi
+          {
+            printf 'DeepSeek Harness desktop %s for Intel x86_64, rebuilt for **macOS 13.5+**.\n\n' "$VERSION"
+            printf 'Built from upstream tag `%s` (unsigned/ad-hoc signed).\n\n' "$TAG"
+            printf '## 更新内容 / What changed (from upstream release notes)\n\n'
+            printf '%s\n\n' "$NOTES"
+            printf 'Upstream release: https://github.com/%s/releases/tag/%s\n\n' "$UPSTREAM_REPO" "$TAG"
+            printf 'macOS 13 compatibility patches applied:\n'
+            printf '%s\n' \
+              '- Computer Use helper (`dsh-cua-native`) rebuilt with a macOS 13.0 deployment target and fallbacks for macOS 14-only APIs (SCScreenshotManager, SCStreamConfiguration options, SCContentFilter contentRect/pointPixelScale, CADisplayLink, custom SerialExecutor removed).' \
+              '- Computer Use animator rebuilt with a macOS 13.0 deployment target (NSView.displayLink replaced by a Timer on macOS 13).' \
+              '- Python packages numpy/pandas/Pillow/lxml rebuilt from source for macOS 13.0 and bundled.' \
+              "- pnpm reflink native addon (minOS 14.2) replaced by Node's built-in POSIX clone path on macOS." \
+              '- LSMinimumSystemVersion set to 13.5 (upstream Node.js 24.22.3 binaries require macOS 13.5).'
+            printf '\nVerification: `scripts/repack/verify.sh --target 13.5` passes for all required binaries. Some optional third-party native addons under `app.asar.unpacked` (sherpa-onnx, ripgrep, node-pty, node-addon-require-builtin) still declare newer minimum versions.\n'
+          } > dist/release-body.md
+          test -s dist/release-body.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.release_tag }}
           name: DeepSeek Harness ${{ needs.prepare.outputs.version }} (macOS 13.5+, x64)
-          body: |
-            DeepSeek Harness desktop ${{ needs.prepare.outputs.version }} for Intel x86_64, rebuilt for **macOS 13.5+**.
-
-            Built from upstream tag `${{ needs.prepare.outputs.tag }}` (unsigned/ad-hoc signed).
-
-            macOS 13 compatibility patches applied:
-            - Computer Use helper (`dsh-cua-native`) rebuilt with a macOS 13.0 deployment target and fallbacks for macOS 14-only APIs (SCScreenshotManager, SCStreamConfiguration options, SCContentFilter contentRect/pointPixelScale, CADisplayLink, custom SerialExecutor removed).
-            - Computer Use animator rebuilt with a macOS 13.0 deployment target (NSView.displayLink replaced by a Timer on macOS 13).
-            - Python packages numpy/pandas/Pillow/lxml rebuilt from source for macOS 13.0 and bundled.
-            - pnpm reflink native addon (minOS 14.2) replaced by Node's built-in POSIX clone path on macOS.
-            - LSMinimumSystemVersion set to 13.5 (upstream Node.js 24.22.3 binaries require macOS 13.5).
-
-            Verification: `scripts/repack/verify.sh --target 13.5` passes for all required binaries. Some optional third-party native addons under `app.asar.unpacked` (sherpa-onnx, ripgrep, node-pty, node-addon-require-builtin) still declare newer minimum versions.
+          body_path: dist/release-body.md
           files: |
             dist/*.dmg
             dist/SHA256SUMS.txt
           overwrite_files: true
-          generate_release_notes: true

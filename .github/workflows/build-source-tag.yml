@@ -84,15 +84,28 @@ jobs:
           name: DSH-${{ inputs.tag }}-mac-x64
           path: dist/*
           if-no-files-found: error
+      - name: Write release description from upstream release notes
+        env:
+          TAG: ${{ inputs.tag }}
+          UPSTREAM_REPO: deepseek-ai/deepseek-harness
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          NOTES="$(gh api "repos/$UPSTREAM_REPO/releases/tags/$TAG" --jq .body)"
+          if [ -z "$NOTES" ]; then echo "no upstream release notes for $TAG" >&2; exit 2; fi
+          {
+            printf 'Built from upstream tag `%s` on macOS Intel.\n\n' "$TAG"
+            printf 'This is an unsigned local build; formal distribution requires Developer ID signing and notarization.\n\n'
+            printf '## 更新内容 / What changed (from upstream release notes)\n\n'
+            printf '%s\n\n' "$NOTES"
+            printf 'Upstream release: https://github.com/%s/releases/tag/%s\n' "$UPSTREAM_REPO" "$TAG"
+          } > dist/release-body.md
+          test -s dist/release-body.md
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
           name: DeepSeek Harness ${{ inputs.tag }} (macOS x64, unsigned build)
-          body: |
-            Built from upstream tag `${{ inputs.tag }}` on macOS Intel.
-
-            This is an unsigned local build; formal distribution requires Developer ID signing and notarization.
+          body_path: dist/release-body.md
           files: dist/*
           overwrite_files: true
-          generate_release_notes: true
