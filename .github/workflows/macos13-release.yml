@@ -327,9 +327,26 @@ jobs:
           } > "$README"
           test -L dist/stage/Applications
           test -f "$README"
-          hdiutil create -volname "DeepSeek Harness" -srcfolder dist/stage -ov -format UDZO \
-            "dist/${{ needs.prepare.outputs.asset }}" >/dev/null
-          shasum -a 256 "dist/${{ needs.prepare.outputs.asset }}" | tee dist/SHA256SUMS.txt
+          DMG_OUT="dist/${{ needs.prepare.outputs.asset }}"
+          attempt=1
+          while true; do
+            hdiutil_log=$(mktemp)
+            if hdiutil create -volname "DeepSeek Harness" -srcfolder dist/stage -ov -format UDZO "$DMG_OUT" >/dev/null 2>"$hdiutil_log"; then
+              cat "$hdiutil_log" >&2
+              rm -f "$hdiutil_log"
+              break
+            fi
+            cat "$hdiutil_log" >&2
+            if ! grep -qi 'resource busy' "$hdiutil_log" || [ "$attempt" -ge 5 ]; then
+              rm -f "$hdiutil_log"
+              exit 1
+            fi
+            echo "::warning::hdiutil create returned Resource busy (attempt $attempt/5); retrying in $((attempt * 5))s"
+            rm -f "$hdiutil_log" "$DMG_OUT"
+            sleep $((attempt * 5))
+            attempt=$((attempt + 1))
+          done
+          shasum -a 256 "$DMG_OUT" | tee dist/SHA256SUMS.txt
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

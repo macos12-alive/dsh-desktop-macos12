@@ -145,3 +145,13 @@ python3 scripts/electron-repack/electron_repack.py run '/Applications/DeepSeek H
   用 `gh api repos/deepseek-ai/deepseek-harness/releases/tags/<tag> --jq .body` 取上游 Release 正文后写入
   `dist/release-body.md`（附本仓库的兼容性/构建说明），经 `body_path` 发布；`generate_release_notes` 已移除。
 - 与 DMG 内 `README-<version>.md` 同一来源：release notes 为空时构建失败，不发布。
+
+## 2026-12-27 晚：dsh-v0.4.0-rc.1 的两次失败与 hdiutil Resource busy
+
+- `Track upstream` 把 lock 推到 `dsh-v0.4.0-rc.1`（82955d3）并 dispatch `build-source-tag` / `macos13-release`；
+  10:41 UTC 两个 run 都在 `Build unsigned x64 desktop` 的 LibreOffice smoke 超时（`xlsx Office operations failed:
+  OfficeKitError: LibreOffice conversion timed out.`），重试一次后仍失败（与 12-24 一样是 runner 慢：animator 构建 102s/87s，正常 35s）。
+- 21:08 CST 重跑：`build-source-tag` success；`macos13-release` 的 smoke 通过，但最后 `Package DMG` 的
+  `hdiutil create` 报 `hdiutil: create failed - Resource busy`（GitHub runner 上的已知瞬时错误）。
+- 修复：macos13-release / macos12-release 的 `Package DMG` step 中 `hdiutil create` 改为最多 5 次、仅对
+  `Resource busy` 的退避重试（5/10/15/20s），其他错误立即失败；同时清理半成品 .dmg 和临时日志。
