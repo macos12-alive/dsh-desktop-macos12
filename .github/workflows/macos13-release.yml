@@ -23,6 +23,11 @@ on:
         required: false
         type: string
         default: ''
+      publish:
+        description: 'Publish the dsh-v<version>-macos13 GitHub Release; otherwise only build + verify and upload a workflow artifact'
+        required: false
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       tag:
@@ -41,6 +46,10 @@ on:
         type: string
         required: false
         default: ''
+      publish:
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -358,6 +367,7 @@ jobs:
           if-no-files-found: error
 
       - name: Write release description from upstream release notes
+        if: inputs.publish == true
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           TAG: ${{ needs.prepare.outputs.tag }}
@@ -385,6 +395,7 @@ jobs:
           test -s dist/release-body.md
 
       - name: Publish GitHub Release
+        if: inputs.publish == true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.release_tag }}
