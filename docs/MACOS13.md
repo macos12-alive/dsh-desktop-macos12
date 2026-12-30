@@ -87,12 +87,12 @@ GitHub Release 的 description 同样取自 upstream 的 Release notes：`Write 
 
 `python3 scripts/macos13/patch_upstream.py --source . --ui-animation <policies>` 在构建期降低桌面 UI 中持续无限 CSS 动画的 CPU/GPU 占用（独立实现见 `scripts/macos13/ui_animation.py`）。`<policies>` 为逗号分隔列表，默认 `upstream`（完全不动源码）：
 
-- `throttle`：把侧栏“进行中”spinner（StateDot 的 rotate / breathe-left / breathe-right，原为 `linear` / `ease-in-out` 连续动画）与工具行文字 shimmer（TextShimmer，原为 `steps(48, end)`）统一改为 `steps(4, end)`。周期仍为 1.5s、关键帧和 `--dsh-state-dot-phase` 相位不变；实测 GPU helper 约 −34%（`steps(2)` 约 −55%）。
+- `throttle`：把侧栏“进行中”spinner（StateDot 的 rotate / breathe-left / breathe-right，原为 `linear` / `ease-in-out` 连续动画）与工具行文字 shimmer（TextShimmer，原为 `steps(48, end)`）改为按周期步进的 `steps(..., end)`。步数由 `--ui-animation-steps N` 控制（整数 2–240，默认 **16**）：rotate 和 shimmer 用 N 步/1.5s 周期，breathe 两段各 N/2 步（合计 N 步）。spinner 约 10.7fps、shimmer 16fps；周期、关键帧和 `--dsh-state-dot-phase` 相位不变。步数越大越顺滑、CPU 越高；`N=4` 是极省档（GPU helper 约 −34%）但观感明显卡顿，已改为默认 16。
 - `pause`：主进程在窗口 `focus`/`blur`/`show`/`hide` 时通过新的 `windowActive` IPC（沿用 `windowFullscreen` 的发送/preload 模式）通知渲染进程，preload 在 `<html data-window-inactive>` 上标记；CSS 在该属性下把 spinner 与 shimmer 的 `animation-play-state` 设为 `paused`。窗口失焦或隐藏时动画停帧（实测 GPU helper 48.7% → 14%、Renderer 18% → 7.4%），重新聚焦/显示后自动恢复。
 
-两种策略可叠加：`--ui-animation throttle,pause`（workflow `ui_animation` 输入的默认值）。重复运行幂等；锚点不匹配或最终文本断言失败会以非零退出并停止构建。
+两种策略可叠加：`--ui-animation throttle,pause --ui-animation-steps 16`（workflow `ui_animation` / `ui_animation_steps` 输入的默认值）。重复运行幂等；锚点不匹配或最终文本断言失败会以非零退出并停止构建。更换步数会改变 CSS 文本，需从干净 checkout 重新构建（构建流程本来就是干净 checkout）。
 
-例：`python3 scripts/macos13/patch_upstream.py --source . --ui-animation throttle,pause`
+例：`python3 scripts/macos13/patch_upstream.py --source . --ui-animation throttle,pause --ui-animation-steps 16`
 
 `throttle` 改 `packages/client/ui-primitives/src/client/{StateDot,TextShimmer}.module.css`；`pause` 改同一目录下两个 CSS、`apps/desktop/src/{main.ts,ipc.ts,preload-app.ts,preload-platform.ts}`。macOS 12 workflow 仍使用 `scripts/macos12/` 下的独立实现，未接此选项。
 

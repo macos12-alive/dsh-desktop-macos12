@@ -4,14 +4,16 @@
 Applied at build time by patch_upstream.py (--ui-animation throttle,pause).
 
 throttle: the sidebar "ongoing" spinner (StateDot) rotates and breathes at a
-  continuous 60 fps and the tool-row TextShimmer sweeps at steps(48) (~32 steps/s).
-  Every running instance forces the compositor to produce frames for as long as
-  the window is visible. Quantising the three spinner animations to steps(4) per
-  1.5 s period (and the shimmer from 48 to 4 steps) keeps the visual "ongoing" cue
-  while cutting the distinct frame count ~15x. Keyframe percentages and the shared
-  1.5 s period stay untouched so the phase convention (--dsh-state-dot-phase) holds.
-  Measured (Intel MacBook, external 1080p display, 3 spinners + 2 shimmer rows):
-  GPU helper 28-54% -> 12-36% with steps(4); Renderer -35%.
+  continuous 60 fps and the tool-row TextShimmer sweeps at steps(48). Every
+  running instance forces the compositor to produce frames for as long as the
+  window is visible. Quantising the spinner (rotate and breathe) and the shimmer
+  to N steps per 1.5 s cycle keeps the visual "ongoing" cue while cutting the
+  distinct frame count. Keyframe percentages and the shared 1.5 s period stay
+  untouched so the phase convention (--dsh-state-dot-phase) holds.
+  `--ui-animation-steps N` sets the cycle steps; the default is 16 (rotate 16
+  steps, breathe 8 steps per half-cycle = 16 in total, shimmer 16 steps).
+  steps(4) was the extreme setting (GPU helper 28-54% -> 12-36%, Renderer -35%);
+  it read as visibly choppy, so 16 is the smoother shipped default.
 
 pause: CSS animations keep running while an Electron window is merely unfocused
   (the page stays `visible`; only `document.hidden` stops them). The host window's
@@ -27,7 +29,9 @@ from __future__ import annotations
 import pathlib
 
 POLICIES = ("throttle", "pause")
-STEPS = 4
+STEPS = 16
+MIN_STEPS = 2
+MAX_STEPS = 240
 MARKER = "dsh-desktop-ui-animation-cost=pause"
 
 UI_PRIMITIVES = "packages/client/ui-primitives/src/client"
@@ -38,22 +42,28 @@ IPC_TS = "apps/desktop/src/ipc.ts"
 PRELOAD_APP_TS = "apps/desktop/src/preload-app.ts"
 PRELOAD_PLATFORM_TS = "apps/desktop/src/preload-platform.ts"
 
-# (file, anchor, replacement) for the throttle policy. Patcher.replace treats
-# "replacement already present" as idempotent, which holds for every one of these.
-THROTTLE_EDITS = (
-    (STATEDOT_CSS,
-     "  animation: dsh-state-dot-rotate 1.5s linear infinite;\n",
-     "  animation: dsh-state-dot-rotate 1.5s steps(4, end) infinite;\n"),
-    (STATEDOT_CSS,
-     "  animation: dsh-state-dot-breathe-left 1.5s ease-in-out infinite;\n",
-     "  animation: dsh-state-dot-breathe-left 1.5s steps(4, end) infinite;\n"),
-    (STATEDOT_CSS,
-     "  animation: dsh-state-dot-breathe-right 1.5s ease-in-out infinite;\n",
-     "  animation: dsh-state-dot-breathe-right 1.5s steps(4, end) infinite;\n"),
-    (TEXTSHIMMER_CSS,
-     "  animation-timing-function: steps(48, end);\n",
-     "  animation-timing-function: steps(4, end);\n"),
-)
+def throttle_edits(steps: int) -> tuple[tuple[str, str, str], ...]:
+    """(file, anchor, replacement) for the throttle policy.
+
+    Patcher.replace treats "replacement already present" as idempotent, which
+    holds for every one of these. Breathe has two keyframe segments per cycle, so
+    it takes half the steps to land on the same per-cycle frame count.
+    """
+    breathe_steps = max(2, round(steps / 2))
+    return (
+        (STATEDOT_CSS,
+         "  animation: dsh-state-dot-rotate 1.5s linear infinite;\n",
+         "  animation: dsh-state-dot-rotate 1.5s steps(%d, end) infinite;\n" % steps),
+        (STATEDOT_CSS,
+         "  animation: dsh-state-dot-breathe-left 1.5s ease-in-out infinite;\n",
+         "  animation: dsh-state-dot-breathe-left 1.5s steps(%d, end) infinite;\n" % breathe_steps),
+        (STATEDOT_CSS,
+         "  animation: dsh-state-dot-breathe-right 1.5s ease-in-out infinite;\n",
+         "  animation: dsh-state-dot-breathe-right 1.5s steps(%d, end) infinite;\n" % breathe_steps),
+        (TEXTSHIMMER_CSS,
+         "  animation-timing-function: steps(48, end);\n",
+         "  animation-timing-function: steps(%d, end);\n" % steps),
+    )
 
 MAIN_ACTIVE_ANCHOR = (
     "    window.on('enter-full-screen', sendFullscreen)\n"
@@ -139,10 +149,21 @@ def parse_policies(raw: str) -> tuple[str, ...]:
     return policies
 
 
-def throttle(patch) -> None:
+def throttle(patch, steps: int = STEPS) -> None:
     """patch is patch_upstream.Patcher (duck-typed: replace(rel, old, new, label))."""
-    for rel, old, new in THROTTLE_EDITS:
-        patch.replace(rel, old, new, "ui-animation throttle")
+    for rel, old, new in throttle_edits(steps):
+        patch.replace(rel, old, new, "ui-animation throttle steps=%d" % steps)
+
+
+def parse_steps(raw: str) -> int:
+    """Parse --ui-animation-steps: integer %d..%d; raises SystemExit otherwise.""" % (MIN_STEPS, MAX_STEPS)
+    try:
+        steps = int(raw, 10)
+    except ValueError:
+        raise SystemExit("invalid --ui-animation-steps %r; accepted: integer %d..%d" % (raw, MIN_STEPS, MAX_STEPS))
+    if steps < MIN_STEPS or steps > MAX_STEPS:
+        raise SystemExit("invalid --ui-animation-steps %r; accepted: integer %d..%d" % (raw, MIN_STEPS, MAX_STEPS))
+    return steps
 
 
 def _insert_once(patch, rel: str, old: str, new: str, marker: str) -> None:
@@ -190,21 +211,22 @@ def pause(patch) -> None:
         print("patched %s: ui-animation pause rules" % rel)
 
 
-def assert_final(source: pathlib.Path, policies: tuple[str, ...]) -> None:
+def assert_final(source: pathlib.Path, policies: tuple[str, ...], steps: int = STEPS) -> None:
     """Post-transform assertion on the final text, independent of the Patcher counters."""
     dot = (source / STATEDOT_CSS).read_text()
     shimmer = (source / TEXTSHIMMER_CSS).read_text()
     if "throttle" in policies:
+        breathe_steps = max(2, round(steps / 2))
         for expected in (
-            "animation: dsh-state-dot-rotate 1.5s steps(4, end) infinite;",
-            "animation: dsh-state-dot-breathe-left 1.5s steps(4, end) infinite;",
-            "animation: dsh-state-dot-breathe-right 1.5s steps(4, end) infinite;",
+            "animation: dsh-state-dot-rotate 1.5s steps(%d, end) infinite;" % steps,
+            "animation: dsh-state-dot-breathe-left 1.5s steps(%d, end) infinite;" % breathe_steps,
+            "animation: dsh-state-dot-breathe-right 1.5s steps(%d, end) infinite;" % breathe_steps,
         ):
             if dot.count(expected) != 1:
                 raise SystemExit("ui-animation assertion: missing/bad %r in %s" % (expected, STATEDOT_CSS))
         if "linear infinite" in dot or "ease-in-out infinite" in dot:
             raise SystemExit("ui-animation assertion: continuous timing still present in %s" % STATEDOT_CSS)
-        if shimmer.count("animation-timing-function: steps(4, end);") != 1 or "steps(48" in shimmer:
+        if shimmer.count("animation-timing-function: steps(%d, end);" % steps) != 1 or "steps(48" in shimmer:
             raise SystemExit("ui-animation assertion: TextShimmer not throttled")
     if "pause" in policies:
         main = (source / MAIN_TS).read_text()
@@ -225,14 +247,13 @@ def assert_final(source: pathlib.Path, policies: tuple[str, ...]) -> None:
             raise SystemExit("ui-animation assertion: pause rules missing in %s" % TEXTSHIMMER_CSS)
 
 
-def apply(patch, policies: tuple[str, ...]) -> None:
+def apply(patch, policies: tuple[str, ...], steps: int = STEPS) -> None:
     """Apply the requested policies to the Patcher's source tree and assert the result."""
     for policy in policies:
         if policy not in POLICIES:
             raise SystemExit("unknown ui animation policy %r; supported: %s" % (policy, ", ".join(POLICIES)))
     if "throttle" in policies:
-        throttle(patch)
+        throttle(patch, steps)
     if "pause" in policies:
         pause(patch)
-    assert_final(patch.source, policies)
-
+    assert_final(patch.source, policies, steps)

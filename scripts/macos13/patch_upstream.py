@@ -677,12 +677,17 @@ def main() -> int:
     parser.add_argument("--renderer-gc-worker-cap", default=None, metavar="N", help="V8 concurrent-marking worker cap for the desktop renderer (positive integer); unset keeps upstream")
     parser.add_argument("--window-material", default="upstream", help="window material strategy: upstream (default), follow-window, none")
     parser.add_argument("--ui-animation", default="upstream", help="desktop UI animation policy: upstream (default) or a comma list of throttle, pause")
+    parser.add_argument("--ui-animation-steps", default=None, metavar="N", help="steps per 1.5s cycle for --ui-animation throttle (integer %d..%d; default %d)" % (ui_animation.MIN_STEPS, ui_animation.MAX_STEPS, ui_animation.STEPS))
     args = parser.parse_args()
     if args.renderer_gc_worker_cap is not None:
         args.renderer_gc_worker_cap = _parse_renderer_gc_worker_cap(args.renderer_gc_worker_cap)
     if args.window_material not in WINDOW_MATERIALS:
         raise SystemExit("unknown --window-material %r; supported: %s" % (args.window_material, ", ".join(WINDOW_MATERIALS)))
     args.ui_animation_policies = ui_animation.parse_policies(args.ui_animation)
+    args.ui_animation_steps = (
+        ui_animation.parse_steps(args.ui_animation_steps)
+        if args.ui_animation_steps is not None else ui_animation.STEPS
+    )
     source = args.source.resolve()
     if not (source / "packages/computer-use").is_dir():
         raise SystemExit(f"not a deepseek-harness checkout: {source}")
@@ -696,7 +701,7 @@ def main() -> int:
     if args.renderer_gc_worker_cap is not None:
         desktop_renderer_gc_worker_cap(patcher, args.renderer_gc_worker_cap)
     if args.ui_animation_policies:
-        ui_animation.apply(patcher, args.ui_animation_policies)
+        ui_animation.apply(patcher, args.ui_animation_policies, args.ui_animation_steps)
     print(f"source transformations: {patcher.applied} applied, {patcher.already} already present")
     return 0
 

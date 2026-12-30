@@ -28,6 +28,11 @@ on:
         required: false
         type: string
         default: 'throttle,pause'
+      ui_animation_steps:
+        description: 'Steps per 1.5s cycle for the throttle policy (integer 2..240; default 16 = ~10.7fps spinner); higher is smoother and uses more CPU'
+        required: false
+        type: string
+        default: '16'
   workflow_call:
     inputs:
       tag:
@@ -50,6 +55,10 @@ on:
         type: string
         required: false
         default: 'throttle,pause'
+      ui_animation_steps:
+        type: string
+        required: false
+        default: '16'
 
 permissions:
   contents: write
@@ -129,6 +138,7 @@ jobs:
           WINDOW_MATERIAL: ${{ inputs.window_material }}
           RENDERER_GC_WORKER_CAP: ${{ inputs.renderer_gc_worker_cap }}
           UI_ANIMATION: ${{ inputs.ui_animation }}
+          UI_ANIMATION_STEPS: ${{ inputs.ui_animation_steps }}
         run: |
           args=(--source .)
           if [ -n "${WINDOW_MATERIAL:-}" ]; then
@@ -139,6 +149,9 @@ jobs:
           fi
           if [ -n "${UI_ANIMATION:-}" ]; then
             args+=(--ui-animation "$UI_ANIMATION")
+          fi
+          if [ -n "${UI_ANIMATION_STEPS:-}" ]; then
+            args+=(--ui-animation-steps "$UI_ANIMATION_STEPS")
           fi
           python3 ../scripts/macos13/patch_upstream.py "${args[@]}"
 
