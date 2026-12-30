@@ -83,6 +83,19 @@ GitHub Release 的 description 同样取自 upstream 的 Release notes：`Write 
 
 非正整数会在任何变换之前以非零退出并列出接受范围；与 `--window-material` 可叠加。该选项只作用于 macOS 13 构建链路（`build-source-tag.yml` 不运行 `patch_upstream.py`）。
 
+### 桌面 UI 动画策略（--ui-animation）
+
+`python3 scripts/macos13/patch_upstream.py --source . --ui-animation <policies>` 在构建期降低桌面 UI 中持续无限 CSS 动画的 CPU/GPU 占用（独立实现见 `scripts/macos13/ui_animation.py`）。`<policies>` 为逗号分隔列表，默认 `upstream`（完全不动源码）：
+
+- `throttle`：把侧栏“进行中”spinner（StateDot 的 rotate / breathe-left / breathe-right，原为 `linear` / `ease-in-out` 连续动画）与工具行文字 shimmer（TextShimmer，原为 `steps(48, end)`）统一改为 `steps(4, end)`。周期仍为 1.5s、关键帧和 `--dsh-state-dot-phase` 相位不变；实测 GPU helper 约 −34%（`steps(2)` 约 −55%）。
+- `pause`：主进程在窗口 `focus`/`blur`/`show`/`hide` 时通过新的 `windowActive` IPC（沿用 `windowFullscreen` 的发送/preload 模式）通知渲染进程，preload 在 `<html data-window-inactive>` 上标记；CSS 在该属性下把 spinner 与 shimmer 的 `animation-play-state` 设为 `paused`。窗口失焦或隐藏时动画停帧（实测 GPU helper 48.7% → 14%、Renderer 18% → 7.4%），重新聚焦/显示后自动恢复。
+
+两种策略可叠加：`--ui-animation throttle,pause`（workflow `ui_animation` 输入的默认值）。重复运行幂等；锚点不匹配或最终文本断言失败会以非零退出并停止构建。
+
+例：`python3 scripts/macos13/patch_upstream.py --source . --ui-animation throttle,pause`
+
+`throttle` 改 `packages/client/ui-primitives/src/client/{StateDot,TextShimmer}.module.css`；`pause` 改同一目录下两个 CSS、`apps/desktop/src/{main.ts,ipc.ts,preload-app.ts,preload-platform.ts}`。macOS 12 workflow 仍使用 `scripts/macos12/` 下的独立实现，未接此选项。
+
 ## 构建脚本（scripts/macos13）
 
 - `build_pillow_deps.sh`：从源码以 macOS 13.0 编译 zlib、libjpeg-turbo、libpng、libwebp、lcms2、freetype、libtiff（避免 macOS 15 runner 的 Homebrew bottle 带来新的 minOS）；

@@ -23,6 +23,11 @@ on:
         required: false
         type: string
         default: ''
+      ui_animation:
+        description: 'Desktop UI animation policy: comma list of throttle, pause (default throttle,pause = less CPU); upstream disables the patch'
+        required: false
+        type: string
+        default: 'throttle,pause'
   workflow_call:
     inputs:
       tag:
@@ -41,6 +46,10 @@ on:
         type: string
         required: false
         default: ''
+      ui_animation:
+        type: string
+        required: false
+        default: 'throttle,pause'
 
 permissions:
   contents: write
@@ -119,6 +128,7 @@ jobs:
         env:
           WINDOW_MATERIAL: ${{ inputs.window_material }}
           RENDERER_GC_WORKER_CAP: ${{ inputs.renderer_gc_worker_cap }}
+          UI_ANIMATION: ${{ inputs.ui_animation }}
         run: |
           args=(--source .)
           if [ -n "${WINDOW_MATERIAL:-}" ]; then
@@ -126,6 +136,9 @@ jobs:
           fi
           if [ -n "${RENDERER_GC_WORKER_CAP:-}" ]; then
             args+=(--renderer-gc-worker-cap "$RENDERER_GC_WORKER_CAP")
+          fi
+          if [ -n "${UI_ANIMATION:-}" ]; then
+            args+=(--ui-animation "$UI_ANIMATION")
           fi
           python3 ../scripts/macos13/patch_upstream.py "${args[@]}"
 
@@ -206,7 +219,7 @@ jobs:
       - name: Resolve macOS 13 Computer Use helper cache key
         id: helper-key
         run: |
-          key="macos13-helper-${{ needs.prepare.outputs.tag }}-$(shasum -a 256 scripts/macos13/patch_upstream.py scripts/macos13/build_cua_helper.py | shasum -a 256 | cut -d' ' -f1)"
+          key="macos13-helper-${{ needs.prepare.outputs.tag }}-$(shasum -a 256 scripts/macos13/patch_upstream.py scripts/macos13/ui_animation.py scripts/macos13/build_cua_helper.py | shasum -a 256 | cut -d' ' -f1)"
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
       - name: Restore macOS 13 Computer Use helper cache
