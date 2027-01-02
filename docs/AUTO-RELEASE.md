@@ -39,7 +39,7 @@ check-upstream.sh
 track-upstream.yml (cron / workflow_dispatch)
   check-upstream.sh -> changed=true
         |
-        +-> build-source-tag.yml (exact upstream tag, unsigned)
+        +-> build-source-tag.yml (exact upstream tag, unsigned; macOS 12.0+ x64 release name)
         +-> macos13-release.yml -f tag=<tag>
               |
               v
@@ -56,6 +56,7 @@ track-upstream.yml (cron / workflow_dispatch)
           DMG + SHA256SUMS -> Release dsh-v<version>-macos13
 ```
 
+- source-tag Release（`build-source-tag.yml`，tag 为 exact upstream tag）自 2027-01-02 起标题格式为 `DeepSeek Harness <version> (macOS 12.0+, x64)`（由 `inputs.tag` 去掉 `dsh-v` 前缀）；该标题是发布命名，不代表 macOS 12 兼容性验证已通过；
 - 已有同名 release 且 `force!=true` 时直接跳过；
 - GitHub Release 的 description 从上游对应 tag 的 Release notes 获取（`gh api repos/deepseek-ai/deepseek-harness/releases/tags/<tag> --jq .body`），release notes 为空时不发布；
 - 补丁/源码变换应用或验证失败时 workflow 失败，不发布；

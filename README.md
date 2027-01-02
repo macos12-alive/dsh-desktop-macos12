@@ -5,7 +5,7 @@
 ## 发布流水线
 
 - 官方 desktop 包：`scripts/package-release.sh` 下载 `https://download.deepseek.com/desktop/dsh-latest-macos-x64.dmg`，读取版本、写入 lock 并发布 `dsh-v<version>-x64`；
-- 上游源码 tag 构建：`build-source-tag.yml` 从最新 tag 构建 unsigned x64 DMG，发布 exact-tag Release；
+- 上游源码 tag 构建（发布名 macOS 12.0+ x64）：`build-source-tag.yml` 从最新 tag 构建 unsigned x64 DMG，发布 exact-tag Release，标题格式为 `DeepSeek Harness <version> (macOS 12.0+, x64)`；
 - **macOS 13.5 兼容构建**：`macos13-release.yml` 从最新上游 tag 构建、打 macOS 13 兼容补丁、验证并发布 `dsh-v<version>-macos13`。
 
 `track-upstream.yml` 每天检查上游 tag / `master` commit / desktop ETag，变化时更新 `upstream.lock.json`，并依次 dispatch `build-source-tag.yml` 和 `macos13-release.yml`。`macos13-release.yml` 也可以手动触发（`tag` 可选，默认取 `upstream.lock.json`），如果目标 Release 已存在则跳过，`force=true` 可强制重建。
@@ -34,6 +34,7 @@
 - 发布包为 ad-hoc 签名，不是 Developer ID 签名 / notarized；
 - `app.asar.unpacked` 中仍有一些可选第三方原生模块声明 minOS 高于 13.5（`sherpa-onnx.node` 15.0、`rg` 15.5、`node-pty` 15.5/`spawn-helper` 15.5、`node-addon-require-builtin` 15.0），`verify.sh` 把它们当作 optional soft exception；CUA helper / animator 已降到 13.0；
 - macOS 12 仍不可行：Electron 44 主程序与 Electron Framework 最低 13.0、Node 24 最低 13.5、Python 栈也需要额外重建。本仓库的 repack 引擎仅作研究工具保留。
+- source-tag Release 的 `macOS 12.0+` 是发布命名，不等于 macOS 12 兼容性结论：该 unsigned 构建未打 macOS 13/12 兼容补丁，`LSMinimumSystemVersion` 仍为 13.0，也未通过 `verify.sh --target 12.0`。
 
 ## 目录
 
@@ -45,7 +46,7 @@ scripts/electron-repack/           通用 repack 引擎
 scripts/repack/verify.sh           按 minOS 校验 .app（required / optional）
 scripts/macos13/                   macOS 13 兼容构建脚本（源码变换、helper、Python wheels、app 补丁）
 upstream.lock.json                 上游 tag/main + desktop ETag/版本锁
-.github/workflows/                 自动跟踪 + source tag + macOS 13 release
+.github/workflows/                 自动跟踪 + source tag（macOS 12.0+ x64 发布名）+ macOS 13 release
 docs/AUTO-RELEASE.md               自动发布流程
 docs/MACOS13.md                    macOS 13 兼容构建细节与验证记录
 ```
@@ -83,7 +84,7 @@ python3 scripts/macos13/patch_app.py --app "/path/DeepSeek Harness.app" \
 ## Release
 
 - 官方 desktop 包：`dsh-v<version>-x64`（如 `dsh-v0.2.1-rc.1-x64`）
-- 上游源码 tag 构建：exact tag（如 `dsh-v0.3.0-rc.2`），资产名 `DSH-<tag>-mac-x64.dmg`，unsigned
+- 上游源码 tag 构建（macOS 12.0+ x64 发布名）：exact tag（如 `dsh-v0.3.0-rc.2`），标题 `DeepSeek Harness <version> (macOS 12.0+, x64)`，资产名 `DSH-<tag>-mac-x64.dmg`，unsigned
 - macOS 13.5 兼容构建：`dsh-v<version>-macos13`，资产名 `DSH-<version>-macos13-x64.dmg`
 - Release 页面：https://github.com/macos12-alive/dsh-desktop-macos12/releases
 

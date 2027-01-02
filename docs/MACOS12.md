@@ -155,3 +155,9 @@ python3 scripts/electron-repack/electron_repack.py run '/Applications/DeepSeek H
   `hdiutil create` 报 `hdiutil: create failed - Resource busy`（GitHub runner 上的已知瞬时错误）。
 - 修复：macos13-release / macos12-release 的 `Package DMG` step 中 `hdiutil create` 改为最多 5 次、仅对
   `Resource busy` 的退避重试（5/10/15/20s），其他错误立即失败；同时清理半成品 .dmg 和临时日志。
+
+## 2027-01-02：source-tag Release 标题改名（仅命名）
+
+- 按所有者要求，把 `dsh-v0.4.1-alpha.2` 的 Release 标题从 `DeepSeek Harness dsh-v0.4.1-alpha.2 (macOS x64, unsigned build)` 改为 `DeepSeek Harness 0.4.1-alpha.2 (macOS 12.0+, x64)`。
+- `build-source-tag.yml` 的 Release 标题同步改为 `DeepSeek Harness <version> (macOS 12.0+, x64)`（从 inputs.tag 去掉 `dsh-v` 前缀），workflow 名也标注 macOS 12.0+ x64；同时修正 `files: dist/*` 会把 `release-body.md` 当 asset 上传的问题（改为 `dist/*.dmg` + `dist/*.zip`）。
+- **注意**：这只是发布命名，不是 macOS 12 兼容性结论；构建内容未变，`LSMinimumSystemVersion` 仍为 13.0，`verify --target 12.0` 的 16 个 required 超标仍未解决。

@@ -1,4 +1,4 @@
-name: Build DSH desktop from upstream tag
+name: Build DSH desktop from upstream tag (macOS 12.0+ x64)
 
 on:
   workflow_dispatch:
@@ -77,6 +77,8 @@ jobs:
           rm -rf "$mnt"
           ls -lh dist
           echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          release_version="${{ inputs.tag }}"
+          echo "version=${release_version#dsh-v}" >> "$GITHUB_OUTPUT"
           echo "asset=dist/DSH-${{ inputs.tag }}-mac-x64.dmg" >> "$GITHUB_OUTPUT"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -105,7 +107,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
-          name: DeepSeek Harness ${{ inputs.tag }} (macOS x64, unsigned build)
+          name: DeepSeek Harness ${{ steps.artifact.outputs.version }} (macOS 12.0+, x64)
           body_path: dist/release-body.md
-          files: dist/*
+          files: |
+            dist/*.dmg
+            dist/*.zip
           overwrite_files: true
